@@ -1,0 +1,21 @@
+# Local-only (never pushed): backups, assets, notes
+_local/
+
+# Secrets
+.env*
+*.pem
+*.key
+.dev.vars*
+
+# Tool caches
+.wrangler/
+node_modules/
+
+# OS / editor junk
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Dev files (local agent guide, screenshots), as in TotalOSINT
+CLAUDE.md
+tools/baseline/
