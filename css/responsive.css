@@ -1,0 +1,46 @@
+/* === CSS: Small Screens === */
+/* One pane at a time, chosen with the tabs. */
+@media (max-width: 900px) {
+    .pane-tabs:not(.hidden) { display: flex; padding: 6px 12px; background: var(--bg-subheader); border-bottom: 1px solid var(--border); flex-shrink: 0; }
+    .pane-tabs button { flex: 1; }
+    .pane-left, .pane-right { width: 100%; border: none; }
+    main:not([data-tab="path"]) .pane-left, main:not([data-tab="main"]) .pane-center, main:not([data-tab="case"]) .pane-right { display: none; }
+}
+@media (max-width: 600px) {
+    .view { padding: 12px 12px 32px; }
+    .urgent { margin: 10px 10px 0; }
+    .case-bar { padding: 6px 10px; }
+    .tabs button { padding: 0 9px; }
+    .check-row { flex-wrap: wrap; }
+    .check-row .form-select { width: 100%; }
+    .action-row { flex-direction: column; gap: 6px; align-items: stretch; }
+    .action-row .form-select { width: 100%; }
+}
+
+/* Larger targets for fingers. */
+@media (pointer: coarse) {
+    .chip-btn, .tabs button { min-height: 36px; }
+    .icon-btn, .chip-x { width: 36px; height: 36px; }
+}
+
+/* iOS only: it zooms the page in when a field with smaller text gets focus. */
+@supports (-webkit-touch-callout: none) {
+    textarea, select, input { font-size: 16px !important; }
+}
+
+/* === CSS: Reduced Motion === */
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; animation: none !important; }
+}
+
+/* === CSS: Print === */
+/* Prints the page in the middle, black on white. */
+@media print {
+    header, .case-bar, .pane-tabs, .pane-left, .pane-right, .urgent, .modal-overlay, .toast-container, .no-print { display: none !important; }
+    body, body.theme-light { --bg-body: white; --bg-panel: white; --text-main: black; --text-muted: #333; --border: #999; --accent-line: black; display: block; height: auto; overflow: visible; }
+    main { display: block; overflow: visible; }
+    main .pane-center { display: block !important; overflow: visible; }
+    .view { max-width: none; padding: 0; }
+    .link-btn { color: black; }
+    .check-row, .action-row { break-inside: avoid; }
+}

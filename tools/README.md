@@ -1,0 +1,43 @@
+# TotalTriage dev tools
+
+Dev-only checks for the app. No Node, no installs: headless Edge only. Chromium only; check Firefox and Safari by hand.
+
+Both pages run from disk only, because they change the app's localStorage. Every run gets a fresh profile in the temp folder. Run the commands in Git Bash, from the repo folder. Start with these variables:
+
+```
+EDGE="C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"; ROOT="$(cygpath -m "$PWD")"; TMPDIR_W="$(cygpath -m "$TEMP")"
+```
+
+## Selftest
+
+Runs the tests in four parts at the same time:
+
+```
+for i in 1 2 3 4; do "$EDGE" --headless=new --disable-gpu --no-first-run --allow-file-access-from-files --user-data-dir="$TMPDIR_W/tt-run-$RANDOM-$i" --virtual-time-budget=60000 --dump-dom "file:///$ROOT/tools/selftest.html?part=$i/4" 2>/dev/null | sed '/<iframe id="app"/,$d' | sed -n '/<pre id="out">/,$p' & done; wait
+```
+
+Each part prints `RESULT: PASS n / FAIL m`, then one line per failure. All four must appear. `DID NOT FINISH` means the time budget is too low, or a test waits for something headless Edge never does. Without `?part=`, one run does all tests.
+
+- The playbook tests run over every file in `data/`, so a new playbook is covered as soon as `index.html` loads it.
+- Two tests compare with `../TotalOSINT/` (the `SHARED` blocks) and `../ECOSYSTEM.md` (recipe and playbook IDs). They pass without checking when those are not there.
+- The Markdown tests read the export back with a small CommonMark reader in the test page. They don't use the renderer of a ticket system.
+- `?records=markdown` (or `text`) prints the case record of one full walk to each outcome. Add `&escalate=1` for the escalation.
+
+## Screenshots
+
+```
+"$EDGE" --headless=new --disable-gpu --no-first-run --allow-file-access-from-files --user-data-dir="$TMPDIR_W/tt-shot-$RANDOM" --window-size=600,900 --virtual-time-budget=4000 --screenshot="$ROOT/tools/baseline/<name>.png" "file:///$ROOT/tools/shot.html?w=390&theme=dark&state=step"
+```
+
+- `w`: app width. `--window-size` must be at least as wide, and at least 600.
+- `h`: app height, 900 by default.
+- `theme`: `dark` or `light`. `accent`: an accent color, such as `teal`.
+- `state`: `start`, `step`, `absence` (nothing found, coverage open), `urgent`, `checklist`, `conclude`, `record`, `case` and `path` (the panes on a narrow screen), `settings`, `warning`, or `guide`.
+- `escalate=1` and `format=text`: for `state=record`.
+- `to`: a CSS selector to scroll to.
+
+`baseline/` is git-ignored.
+
+## Keyboard and screen reader
+
+`keyboard-checklist.md` is a manual walkthrough. It marks which items the selftest covers.

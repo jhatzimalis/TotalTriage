@@ -1,0 +1,743 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>TotalTriage selftest</title>
+<style>body { font: 14px/1.5 Consolas, monospace; margin: 16px; } iframe { border: 1px solid #888; }</style>
+</head>
+<body>
+<!-- Run from disk only (see README.md). ?part=1/4 runs a quarter of the tests. -->
+<pre id="out">RESULT: DID NOT FINISH</pre>
+<iframe id="app" width="1280" height="900"></iframe>
+<script>
+const out = document.getElementById('out');
+const frame = document.getElementById('app');
+const KEYS = ['totaltriage_custom_playbooks', 'totaltriage_custom_report_templates', 'totaltriage_favorites', 'totaltriage_settings', 'totalsuite_settings', 'totalosint_settings', 'totalosint_favorites', 'totalhunt_settings'];
+const tests = [];
+const test = (name, fn) => tests.push([name, fn]);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const eq = (actual, expected, msg = '') => {
+    const a = JSON.stringify(actual), b = JSON.stringify(expected);
+    if (a !== b) throw new Error(`${msg} expected ${b}, got ${a}`.trim());
+};
+const ok = (cond, msg) => { if (!cond) throw new Error(msg); };
+
+let w; // the app window. Top-level consts are only reachable through w.eval.
+const get = expr => JSON.parse(w.eval(`JSON.stringify(${expr})`) ?? 'null');
+const $ = id => w.document.getElementById(id);
+const all = sel => [...w.document.querySelectorAll(sel)];
+const toasts = () => all('.toast').map(t => t.innerText.trim().replace(/\s+/g, ' '));
+
+// The app's CSP blocks eval, so code runs as an inline script. code is one expression, or statements that start with one.
+function runInApp(win, code) {
+    win.ran = false;
+    const s = win.document.createElement('script');
+    s.textContent = `window.result = ${code.trim().replace(/;$/, '')};\nwindow.ran = true;`;
+    win.document.head.appendChild(s);
+    s.remove();
+    if (!win.ran) throw new Error('failed in the app: ' + code);
+    return win.result;
+}
+
+// Loads the app fresh, with only the given localStorage values. Strings are stored as they are.
+function load(store = {}, width = 1280, height = 900) {
+    KEYS.forEach(k => localStorage.removeItem(k));
+    Object.entries(store).forEach(([k, v]) => localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v)));
+    frame.width = width; frame.height = height;
+    return new Promise(resolve => {
+        frame.onload = () => {
+            w = frame.contentWindow;
+            w.clip = { text: null, fail: false };
+            // Never touch the real clipboard, and never open tabs.
+            Object.defineProperty(w.navigator, 'clipboard', { configurable: true, value: {
+                writeText: t => w.clip.fail ? Promise.reject(new Error('denied')) : (w.clip.text = t, Promise.resolve())
+            } });
+            w.opened = [];
+            w.open = (u, target, features) => { w.opened.push([u, features]); return null; };
+            w.nativeEval = w.eval;
+            w.eval = code => runInApp(w, code);
+            resolve();
+        };
+        frame.src = '../index.html?' + Math.random();
+    });
+}
+function readFile(path) {
+    const x = new XMLHttpRequest(); x.open('GET', path, false); x.send(); return x.responseText;
+}
+
+// Helpers. All data in these tests is invented.
+const G = 'generic.alert';
+const RECIPES = `identity.signin.overview identity.signin.by-ip identity.signin.failures identity.signin.baseline identity.account.changes identity.app.consent identity.session.activity
+email.message.trace email.message.recipients email.url.clicks email.mailbox.rules email.mailbox.access endpoint.process.tree endpoint.process.commandline endpoint.file.by-hash
+endpoint.network.by-indicator endpoint.persistence.changes endpoint.logon.activity endpoint.timeline.host endpoint.defense.tampering network.traffic.by-indicator network.dns.by-domain
+network.egress.volume cloud.audit.by-actor cloud.storage.access search.any.keyword`.split(/\s+/);
+const PLAYBOOK_IDS = 'generic.alert identity.suspicious-signin email.phishing email.bec endpoint.malware endpoint.suspicious-process endpoint.ransomware data.exfiltration web.exploitation cloud.credential-abuse'.split(' ');
+const OUTCOME_IDS = ['malicious', 'benign', 'false-positive', 'inconclusive'];
+const J = JSON.stringify;
+const copy = x => JSON.parse(J(x));
+const run = code => w.eval(`(() => { ${code} })()`);
+const key = k => { const el = all('[data-key]').find(x => x.dataset.key === k); ok(el, 'no control ' + k); return el; };
+const press = (k, extra = {}, el = w.document.activeElement) => { const e = new w.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...extra }); el.dispatchEvent(e); return e.defaultPrevented; };
+const type = (el, text) => { el.value = text; el.dispatchEvent(new w.Event('input', { bubbles: true })); };
+const pickIn = (el, value) => { el.value = value; el.dispatchEvent(new w.Event('change', { bubbles: true })); eq(el.value, value, 'no such choice:'); };
+const title = () => $('view-title').textContent;
+const step = () => w.app.case.step;
+const start = () => { key('start-alert').click(); };
+// Answers the open step on the page, writes evidence, and goes on.
+function say(answer, evidence = '', covered = false) {
+    key('answer:' + answer).click();
+    if (evidence) type($('evidence'), evidence);
+    if (covered) key('covered').click();
+    key('next').click();
+}
+const record = (format = 'markdown', extra = {}) => { Object.assign(w.app.exports, { format, ...extra }); return w.buildRecord().text; };
+const section = (text, name) => { const m = text.split(/^## /m).find(s => s.startsWith(name + '\n')); return m ? m.slice(name.length).trim() : ''; };
+const gapKinds = () => get('caseGaps().map(g => g.kind)');
+const confirmIt = () => $('warning-modal-confirm').click();
+const isOpen = id => $(id).classList.contains('open');
+const errors = () => all('#import-errors li').map(x => x.textContent);
+const importText = (text, how = 'restoreBackup') => { if (!isOpen('settings-modal')) w.openSettings(); $('backup-area').value = typeof text === 'string' ? text : J(text); w[how](); };
+const customIds = () => get('app.customPlaybooks.map(p => p.id)');
+const stored = k => JSON.parse(localStorage.getItem('totaltriage_' + k));
+
+// A small playbook that passes every rule.
+const cant = (go, gap = 'Not known') => ({ id: 'unknown', label: "Can't tell", go, gap });
+const small = (n = 'one', extra = {}) => ({
+    id: 'custom.' + n, title: 'Small ' + n, start: 'a',
+    steps: {
+        a: { level: 1, title: 'First', ask: 'First question?', why: 'Because.', answers: [{ id: 'yes', label: 'Yes', go: 'b' }, cant('b')] },
+        b: { level: 2, title: 'Second', ask: 'Second question?', why: 'Because.', coverage: 'The logs cover it', answers: [{ id: 'none', label: 'Nothing', go: 'outcome:benign', absence: true }, { id: 'bad', label: 'Bad', go: 'outcome:malicious' }, cant('outcome:inconclusive')] }
+    },
+    outcomes: Object.fromEntries(OUTCOME_IDS.map(o => [o, { needs: ['a', 'b'] }])), ...extra
+});
+const edited = fn => { const p = small('bad'); fn(p); return p; };
+const why = (p, fn = 'cleanPlaybook') => { try { w[fn](p); return ''; } catch (e) { return e.message; } };
+const template = (extra = {}) => ({ id: 'custom.t', name: 'Mine', sections: [{ part: 'summary' }, { part: 'gaps' }], ...extra });
+
+// --- Files and page ---
+test('CSP is set, and blocks eval', () => {
+    const csp = w.document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.content || '';
+    eq(csp, "default-src 'none'; script-src 'self' file: 'unsafe-inline'; style-src 'self' file: 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'");
+    let blocked = false;
+    try { w.nativeEval('1'); } catch (e) { blocked = true; }
+    ok(blocked, 'eval ran');
+    eq(w.document.querySelector('meta[name="referrer"]').content, 'no-referrer');
+});
+test('files: relative, lowercase paths, classic scripts, no network code', () => {
+    const paths = all('script[src], link[rel="stylesheet"]').map(el => el.getAttribute('src') || el.getAttribute('href'));
+    ok(paths.length > 18, 'only ' + paths.length);
+    eq(paths.filter(p => !/^\.\/[a-z0-9\/._-]+$/.test(p)), []);
+    eq(all('script[type="module"]').length, 0);
+    eq([...w.document.styleSheets].filter(s => s.href && !s.cssRules.length).map(s => s.href), [], 'empty stylesheet:');
+    eq(paths.filter(p => p.startsWith('./data/')).map(p => p.slice(7, -3)), get('DATA_FILES'), 'data files:');
+    eq(all('script[src]')[0].getAttribute('src'), './js/data.js'); eq(paths.at(-1), './js/main.js');
+    ok(!/\bfetch\(|XMLHttpRequest|^\s*import\s|serviceWorker|sendBeacon|WebSocket/m.test(paths.filter(p => p.endsWith('.js') && !p.includes('tlds')).map(p => readFile('.' + p)).join('\n').replace(/^\s*\/\/.*$/gm, '')), 'network or module code');
+});
+test('files: section markers are there for grep', () => {
+    all('script[src^="./js/"], link[rel="stylesheet"]').map(el => el.getAttribute('src') || el.getAttribute('href')).forEach(p => ok(/=== (JS|CSS|SHARED): /.test(readFile('.' + p)), p));
+});
+test('a clean start shows the start page, reports nothing, and stores nothing', () => {
+    ok(w.app === w.eval('app'), 'window.app'); eq(toasts(), []); eq(title(), 'What do you have?');
+    eq(Object.keys(localStorage).filter(k => k.startsWith('totaltriage_') || k === 'totalsuite_settings'), []);
+    ok(!all('.pane-left')[0].getClientRects().length, 'the path shows without a case');
+});
+test('shared code matches TotalOSINT, when it is next to this repo', () => {
+    const theirs = ['js/tlds.js', 'js/extract.js', 'js/utils.js', 'js/report.js', 'js/lookups.js', 'js/ui.js', 'js/validation.js', 'css/base.css'].map(p => { try { return readFile('../../TotalOSINT/' + p); } catch (e) { return ''; } }).join('\n').replace(/\r/g, '');
+    if (!theirs.trim()) return;
+    ['js/tlds.js', 'js/extract.js', 'js/utils.js', 'js/validation.js', 'js/record.js', 'js/ui.js', 'css/base.css'].forEach(path => {
+        const blocks = [...readFile('../' + path).replace(/\r/g, '').matchAll(/(?:\/\/|\/\*) === SHARED: .*\n([\s\S]*?)(?=\n(?:\/\/|\/\*) === END SHARED|$(?![\s\S]))/g)].map(m => m[1]);
+        ok(blocks.length, path + ': no SHARED block');
+        blocks.forEach(b => b.split(/\n{2,}|\n(?=\/\/ Without|\/\/ A URL)/).filter(x => x.trim()).forEach(part => ok(theirs.includes(part.trim()), path + ' differs: ' + part.trim().slice(0, 60))));
+    });
+});
+
+// --- Playbook format ---
+test('playbooks: every built-in one passes its own check, and nothing is lost', () => {
+    const files = get('dataFiles'); let n = 0;
+    Object.entries(files).forEach(([, f]) => (f.playbooks || []).forEach(p => {
+        n++; eq(why(p), '');
+        ok(PLAYBOOK_IDS.includes(p.id), 'ID is not in ECOSYSTEM.md: ' + p.id);
+        // Known fields only: a typo in a field name would drop it silently.
+        const clean = w.cleanPlaybook(p), flat = x => Object.entries(x).flatMap(([k, v]) => v && typeof v === 'object' ? flat(v).map(y => k + '.' + y) : [k]);
+        eq(flat(p).filter(k => !flat(clean).includes(k)), [], 'unknown fields:');
+        Object.entries(p.steps).forEach(([id, s]) => {
+            ok(s.title && s.how?.length && s.why, `${p.id} ${id}: thin`);
+            (s.tools || []).forEach(t => t.recipe && ok(RECIPES.includes(t.recipe), `${id}: recipe ${t.recipe}`));
+            s.answers.forEach(a => { ok(a.id === 'unknown' || a.finding, `${id} ${a.id}: no finding`); if (/^playbook:/.test(a.go)) ok(PLAYBOOK_IDS.includes(a.go.slice(9)) && a.else, `${id} ${a.id}: ${a.go}`); });
+        });
+        OUTCOME_IDS.forEach(o => ok(p.outcomes[o].actions.length, o + ': no actions'));
+        // An action that starts with a destructive word must say what it destroys.
+        const acts = [...p.containment.preserve, ...p.containment.contain, ...OUTCOME_IDS.flatMap(o => p.outcomes[o].actions)];
+        acts.forEach(a => ok(a.destroys || !w.eval(`destroysEvidence({ text: ${J(a.text)} })`), a.id + ' does not say what it destroys'));
+    }));
+    ok(n >= 1, 'no playbooks');
+});
+test('playbooks: the IDs in this test match ECOSYSTEM.md, when it is next to this repo', () => {
+    let text = ''; try { text = readFile('../../ECOSYSTEM.md'); } catch (e) {}
+    if (!text) return;
+    eq([...text.matchAll(/^\| (?:★ )?`([a-z.-]+)` \|/gm)].map(m => m[1]).sort(), [...RECIPES].sort());
+    eq(text.split('## 5. Playbook IDs')[1].split('## 6.')[0].match(/`([a-z.-]+)`/g).map(x => x.slice(1, -1)), PLAYBOOK_IDS);
+});
+test('playbooks: a small valid one passes, and comes out unchanged the second time', () => { const c = w.cleanPlaybook(small()); eq(w.cleanPlaybook(copy(c)), c); });
+const BROKEN = {
+    'no Can\'t tell': [p => { p.steps.a.answers = [{ id: 'yes', label: 'Yes', go: 'b' }, { id: 'no', label: 'No', go: 'b' }]; }, 'step "a": answers: every question needs'],
+    'Can\'t tell without a gap': [p => { delete p.steps.a.answers[1].gap; }, 'step "a": answer "unknown" gap is missing'],
+    'go to nowhere': [p => { p.steps.a.answers[0].go = 'zz'; }, 'step "a": go names a step that does not exist: "zz"'],
+    'go to a bad outcome': [p => { p.steps.a.answers[0].go = 'outcome:constructor'; }, 'step "a": answer "yes" go must be'],
+    'start missing': [p => { p.start = 'constructor'; }, 'start names a step that does not exist'],
+    'unreachable step': [p => { p.steps.c = copy(p.steps.b); }, 'step "c": no answer leads to it'],
+    'loop without a way out': [p => { p.steps.a.answers = [{ id: 'yes', label: 'Yes', go: 'c' }, cant('b')]; p.steps.c = { ...copy(p.steps.a), answers: [{ id: 'x', label: 'X', go: 'c' }, cant('c')] }; }, 'step "c": its paths never end'],
+    'nothing found without coverage': [p => { delete p.steps.b.coverage; }, 'step "b": answer "none" has absence, so the step needs coverage'],
+    'outcome missing': [p => { delete p.outcomes.benign; }, 'outcomes.benign is missing'],
+    'outcome without checks': [p => { p.outcomes.benign.needs = []; }, 'outcomes.benign.needs must list at least one'],
+    'check that does not exist': [p => { p.outcomes.benign.needs = ['toString']; }, 'outcomes.benign.needs names a step that does not exist'],
+    'bad level': [p => { p.steps.a.level = '1'; }, 'step "a": level must be'],
+    'no why': [p => { p.steps.a.why = ''; }, 'step "a": why is missing'],
+    'repeated answer': [p => { p.steps.a.answers.push(cant('b')); }, 'step "a": answers: an id is repeated'],
+    'hidden character': [p => { p.steps.a.ask = 'a\u202eb'; }, 'step "a": ask contains a bidirectional character'],
+    'unknown field name': [p => { p.steps.a.fields = ['constructor']; }, 'step "a": fields: "constructor" is not one of'],
+    'bad recipe': [p => { p.steps.a.tools = [{ app: 'totalhunt', recipe: 'x" onclick="', lookFor: 'x' }]; }, 'step "a": tools 1 recipe is not a recipe ID'],
+    'bad source': [p => { p.sources = ['javascript:alert(1)']; }, 'sources must be https addresses'],
+    'repeated action': [p => { p.outcomes.benign.actions = [{ id: 'x', text: 'X' }, { id: 'x', text: 'Y' }]; }, 'the id "x" is repeated'],
+    'bad id': [p => { p.id = 'custom.A B'; }, 'id must be area.subject']
+};
+Object.entries(BROKEN).forEach(([name, [change, message]]) => test(`playbook check: ${name} is refused, and the message names the place`, () => {
+    const m = why(edited(change)); ok(m.startsWith('Playbook "custom.') && m.includes(message), m || 'accepted');
+}));
+test('playbook check: a loop with a way out is fine', () => eq(why(edited(p => { p.steps.b.answers[1].go = 'a'; })), ''));
+test('playbook check: odd input does not crash', () => [null, 5, 'x', [], {}, { id: 'custom.a', steps: [] }, { id: 'custom.a', title: 't', steps: { __proto__: null } }].forEach(x => ok(why(x).startsWith('Playbook "'), J(x))));
+test('custom playbooks may name custom recipes and custom playbooks', () => eq(why(edited(p => { p.steps.a.tools = [{ app: 'totalhunt', recipe: 'custom.mine', lookFor: 'x' }]; p.steps.a.answers[0].go = 'playbook:custom.other'; p.steps.a.answers[0].else = 'b'; })), ''));
+
+// --- Engine ---
+test('engine: answers choose the branch, and the path shows it', () => {
+    start(); eq(step(), 'trigger');
+    say('known', 'Event 1'); eq(step(), 'ongoing'); say('blocked'); say('none');
+    eq(step(), 'real'); say('wrong');
+    eq([w.app.view, w.app.case.outcome], ['conclude', 'false-positive']);
+    eq(get('pathOf(currentPlaybook())'), { steps: ['trigger', 'ongoing', 'stakes', 'real'], open: '', end: { kind: 'outcome', id: 'false-positive' } });
+});
+test('engine: going back and changing an answer keeps the work already done', () => {
+    start(); say('known', 'Event 1'); say('stopped', 'Ended 10:00'); say('none'); say('real', 'Raw read'); say('written'); say('same', 'Ticket 5');
+    key('step:real').click(); eq(step(), 'real');
+    key('answer:wrong').click();
+    eq($('evidence').value, 'Raw read', 'evidence of the changed answer:');
+    eq(get('pathOf(currentPlaybook()).steps.length'), 4);
+    eq(get("answerOf('generic.alert', 'history').evidence"), 'Ticket 5');
+    ok(record().includes('Ticket 5'), 'off the path, but still in the record');
+    key('answer:real').click(); eq(get('pathOf(currentPlaybook()).open'), 'reason', 'back on the old path:');
+});
+test('engine: any step can be opened by hand, in any level', () => {
+    start(); eq(all('#path details').map(d => d.open), [true, false, false]);
+    key('step:foothold').click(); eq([step(), title()], ['foothold', 'Did they leave a way to come back?']);
+    eq(all('#path details').map(d => d.open), [true, false, true]);
+    ok(all('#path button').some(b => b.textContent === 'Go to the first open step'), 'no way back'); key('first-open').click(); eq(step(), 'trigger');
+});
+test('engine: every answer of every step leads on, to an outcome, or to another playbook', () => {
+    w.app.playbooks.forEach(({ item }) => Object.entries(item.steps).forEach(([id, s]) => s.answers.forEach(a => {
+        w.app.case = w.eval('newCase()'); w.openPlaybook(item.id); w.app.case.step = id; w.setAnswer(id, a.id); w.renderAll(); w.goNext();
+        ok(w.app.view === 'conclude' || (w.app.view === 'step' && w.app.case.step !== id), `${id} ${a.id}`);
+        ok(title(), 'no page');
+    })));
+});
+test('engine: a playbook that is not in this copy uses the else step, and one that is opens with the answers kept', async () => {
+    start(); key('step:type').click(); key('answer:signin').click();
+    ok(all('.given')[0].textContent.includes('no specific playbook') && key('next').textContent.includes('Next: External indicators'), key('next').textContent);
+    const other = small('two'); const first = small('one'); first.steps.a.answers[0].go = 'playbook:custom.two';
+    await load({ totaltriage_custom_playbooks: [first, other] });
+    key('open:custom.one').click(); say('yes', 'Seen it');
+    eq([w.app.case.playbook, step(), get('app.case.trail')], ['custom.two', 'a', ['custom.one', 'custom.two']]);
+    ok(record().includes('Seen it'), 'answers are not taken along');
+    key('trail:custom.one').click(); eq(w.app.case.playbook, 'custom.one');
+    await load({ totaltriage_custom_playbooks: [first] });
+    key('open:custom.one').click(); say('yes'); eq(w.app.view, 'conclude', 'no else step, so no dead end:');
+});
+test('engine: two playbooks that point at each other do not hang', async () => {
+    const one = small('one'), two = small('two'); one.steps.a.answers[0].go = 'playbook:custom.two'; two.steps.a.answers[0].go = 'playbook:custom.one';
+    await load({ totaltriage_custom_playbooks: [one, two] });
+    key('open:custom.one').click(); for (let i = 0; i < 6; i++) { if (w.app.view !== 'step') break; say('yes'); }
+    eq(get('app.case.trail.length'), 2);
+    const loop = small('loop'); loop.steps.b.answers[1].go = 'a'; importText({ customPlaybooks: [loop] }, 'addItems'); w.closeDialog('settings-modal');
+    w.switchPlaybook('custom.loop'); say('yes'); say('bad'); eq([step(), get('pathOf(currentPlaybook()).steps')], ['a', ['a', 'b']]);
+});
+
+// --- The seven rules ---
+test('rule 1: Can\'t tell is on every question, records what is missing, and leads on', () => {
+    start();
+    for (let i = 0; i < 40 && w.app.view === 'step'; i++) { ok(key('answer:unknown').textContent.includes("Can't tell"), step()); say('unknown', 'Tried ' + step()); }
+    eq([w.app.view, w.app.case.outcome], ['conclude', 'inconclusive']);
+    eq(gapKinds().filter(k => k === 'gap').length, 13);
+    const gaps = section(record(), 'Gaps and skipped checks'); ok(gaps.includes('Tried trigger') && gaps.includes('The raw event was not available'), gaps);
+});
+test('rule 2: nothing found counts only once the coverage is confirmed', () => {
+    start(); key('step:history').click(); key('answer:none').click();
+    eq(get("stepState(currentPlaybook(), 'history')"), 'gap'); ok(section(record(), 'Gaps and skipped checks').includes('not confirmed that the search could have found it'), record());
+    ok(!section(record(), 'What is known').includes('No earlier alert'), 'counted as a finding');
+    key('covered').click();
+    eq(get("stepState(currentPlaybook(), 'history')"), 'done'); ok(section(record(), 'What is known').includes('No earlier alert') && section(record(), 'What is known').includes('Search confirmed'), record());
+});
+test('rule 3: a conclusion lists its checks, can be closed without them, and the record says so', () => {
+    start(); say('known', 'E'); key('step:real').click(); say('wrong', 'Test data');
+    const needs = all('.needs li').map(li => [li.className, li.querySelector('button').textContent]);
+    eq(needs, [['done', 'What made it fire'], ['done', 'Real and complete event'], ['none', 'Seen before?']]);
+    ok(all('.note')[0].textContent.startsWith('1 of 3 checks'), all('.note')[0].textContent);
+    ok(section(record(), 'Gaps and skipped checks').includes('**Skipped: Seen before?**'), record());
+    key('need:history').click(); eq(step(), 'history');
+});
+test('rule 4: the opposite is asked before closing, and an unanswered one is recorded as skipped', () => {
+    start(); w.setOutcome('benign'); w.setView('conclude');
+    ok($('f-opposite') && key('tested'), 'not asked'); ok(record().includes('Skipped: test of the opposite'), 'not recorded');
+    type($('f-opposite'), 'A sign-in from a new country'); pickIn(key('tested'), 'no'); ok(record().includes('Skipped: test of the opposite'), '"Not checked" counted');
+    pickIn(key('tested'), 'yes'); ok(!record().includes('Skipped: test of the opposite') && record().includes('A sign-in from a new country'), record());
+});
+test('rule 5: facts and assumptions are kept apart', () => {
+    start(); key('answer:partly').click(); eq(key('basis').value, 'assumed'); say('partly', 'Logic is hidden'); say('stopped', 'EDR log');
+    key('step:real').click(); key('answer:real').click(); type($('evidence'), 'Ann from the SOC'); pickIn(key('basis'), 'told');
+    const r = record(); ok(section(r, 'Assumptions').includes('Logic is hidden') && !section(r, 'Findings').includes('Logic is hidden'), r);
+    ok(section(r, 'What is known').includes('Evidence: EDR log') && section(r, 'What is known').includes('Source: Ann from the SOC'), r);
+    pickIn(key('basis'), 'assumed'); ok(section(record(), 'Assumptions').includes('Ann from the SOC'), 'changed by hand');
+});
+test('rule 6: urgent answers show containment at once, from any step, and the button always does', () => {
+    start(); ok($('urgent').classList.contains('hidden'), 'open at the start'); $('urgent-btn').click(); ok(all('.action-row').length > 5, 'button'); key('urgent-close').click();
+    ['ongoing:active', 'stakes:ransomware', 'stakes:privileged', 'reach:spread', 'foothold:found'].forEach(x => {
+        w.startNewCase(G); const [s, a] = x.split(':'); key('step:' + s).click(); key('answer:' + a).click();
+        ok(!$('urgent').classList.contains('hidden') && all('#urgent .action-row').length > 5, x); eq(w.document.activeElement.id, 'urgent-title', x);
+        ok($('announce').textContent.startsWith('Urgent: '), 'not announced');
+    });
+});
+test('rule 6: a sign follows its answer, the user can overrule it, and a new answer raises it again', () => {
+    start(); key('step:ongoing').click(); key('answer:active').click(); eq(get('activeSigns()'), ['active']);
+    key('sign:active').click(); eq(get('activeSigns()'), []); key('answer:blocked').click(); key('answer:active').click(); eq(get('activeSigns()'), ['active']);
+    key('answer:blocked').click(); eq(get('activeSigns()'), []); key('sign:sensitive').click(); eq(get('activeSigns()'), ['sensitive']);
+});
+test('rule 7: preserve first, then contain, and the order turns around while damage is ongoing', () => {
+    start(); w.toggleUrgent(true); const heads = () => all('#urgent h3').map(x => x.textContent);
+    eq(heads(), ['1. Preserve evidence', '2. Contain']); key('sign:privileged').click(); eq(heads()[0], '1. Preserve evidence');
+    key('sign:active').click(); eq(heads(), ['1. Contain', '2. Preserve evidence']); key('sign:active').click(); key('sign:ransomware').click(); eq(heads()[0], '1. Contain');
+});
+test('rule 7: actions that destroy evidence say so, also in custom playbooks and own actions', () => {
+    start(); w.toggleUrgent(true); ok(all('#urgent .destroys').length === 1 && all('#urgent .destroys')[0].textContent.includes('memory'), 'containment');
+    const flag = text => w.eval(`destroysEvidence({ text: ${J(text)} })`) !== '';
+    eq(['Reimage the host', 'Host: reboot it', 'Delete the mail from all mailboxes', 'Power off WS-1', 'rebuild it', 'Remove the message'].filter(x => !flag(x)), []);
+    eq(['Leave it powered on', 'Save the logs before someone deletes them', 'Isolate the host', 'Remove what the attacker added'].filter(flag), []);
+    $('own-text').value = 'Wiped the laptop'; w.submitOwnAction(); ok(all('#own-actions .destroys').length === 1, 'own action');
+});
+test('the rules apply to a custom playbook without containment: the general steps are used', async () => {
+    await load({ totaltriage_custom_playbooks: [small()] }); key('open:custom.one').click(); w.toggleUrgent(true);
+    ok(all('#urgent .action-row').length > 5, 'no containment steps');
+});
+
+// --- The four full walks ("Done when") ---
+const fill = o => Object.entries(o).forEach(([id, text]) => type($('f-' + id), text));
+const alert = () => { start(); fill({ alertTitle: 'Encoded PowerShell', alertSource: 'Example EDR', alertTime: '2026-12-30T09:14', logic: 'Parent is an Office program', rawEvent: 'WINWORD.EXE > powershell.exe -enc AAAA\nremote 192.0.2.44' }); };
+const close_ = (confidence, extra) => { fill({ opposite: 'A signed job on many hosts', reasoning: 'The chain of events decides it', ...extra }); pickIn(key('tested'), 'yes'); pickIn(key('confidence'), confidence); };
+const WALKS = {
+    malicious: () => {
+        say('known', 'Event 77'); say('active', 'New process at 09:20'); key('urgent-close').click(); say('none', 'Standard user'); say('real', 'Raw matches'); fill({ statement: 'Word on WS-042 started PowerShell at 09:14' }); say('written');
+        say('none', 'SIEM, 90 days', true); say('none', 'IT knows nothing'); say('process'); say('bad', '192.0.2.44 is listed'); say('unusual', '30 days', true); say('bad', 'Opened invoice.docm'); say('none', 'All hosts', true);
+        say('malicious', 'Fits'); say('limited', 'No remote logons', true); say('known', 'Phishing mail'); say('none', 'Checked tasks and rules', true);
+        close_('high', { impact: 'One laptop', scope: 'WS-042 and j.doe' });
+        w.toggleUrgent(true); all('#urgent .action-row select').forEach(s => pickIn(s, 'na')); pickIn(key('action:generic.alert/workstation'), 'done');
+    },
+    benign: () => { say('known', 'Event 77'); say('stopped', 'Ended'); say('none', 'Lab host'); say('real', 'Raw matches'); say('written'); say('same', 'Ticket 12'); say('verified', 'Change 881'); close_('high', { businessReason: 'Monthly inventory script', confirmedBy: 'Sam, server team, by phone', confirmedAt: '2026-12-30T11:00' }); },
+    'false-positive': () => { say('known', 'Event 77'); say('blocked', 'Blocked'); say('none', 'Lab'); key('step:history').click(); say('none', '90 days', true); key('step:real').click(); say('wrong', 'Parser swapped two fields'); close_('medium', { whyMatched: 'Parser error', tuning: 'Fix the parser for version 9' }); },
+    inconclusive: () => {
+        say('known', 'Event 77'); say('stopped', 'Ended'); say('none', 'User'); say('real', 'Raw matches'); say('written'); say('doubtful', 'Closed without evidence'); say('claimed', 'Colleague thinks so'); say('other'); say('internal'); say('unknown', 'Only 7 days kept'); say('nothing', 'EDR', true); say('none', 'All hosts', true); say('unknown');
+        close_('low', { missing: 'Proxy logs', whoHas: 'Network team', monitor: 'WS-042', nextReview: '2027-01-02T09:00' });
+    }
+};
+// ?records=markdown or text prints the record of each walk, escalated with &escalate=1.
+async function printRecords(format, escalate) {
+    const res = [];
+    for (const id of OUTCOME_IDS) { await load(); alert(); WALKS[id](); w.app.case.escalate = escalate; res.push(`===== ${id} =====\n\n${record(format)}`); }
+    return res.join('\n');
+}
+const EXPECT = {
+    malicious: { template: 'tp-malicious', has: ['Impact and scope', 'Actions taken', 'Findings'], text: ['One laptop', 'Workstation: isolate'], gaps: 0 },
+    benign: { template: 'tp-benign', has: ['Business reason'], text: ['Monthly inventory script', 'Sam, server team, by phone', '2026-12-30 11:00 UTC'], gaps: 0 },
+    'false-positive': { template: 'false-positive', has: ['Why the rule matched, and tuning'], text: ['Fix the parser'], gaps: 0 },
+    inconclusive: { template: 'undetermined', has: ['What is missing, and next review', 'What is known', 'Assumptions', 'Gaps and skipped checks'], text: ['Proxy logs', 'Network team', '2027-01-02 09:00 UTC', 'Only 7 days kept'], gaps: 2 }
+};
+OUTCOME_IDS.forEach(id => test(`walk: from the alert to "${id}", with a record that is complete`, () => {
+    alert(); WALKS[id]();
+    eq([w.app.case.outcome, w.eval('currentTemplate().id')], [id, EXPECT[id].template]);
+    eq(get('caseGaps()').length, EXPECT[id].gaps, 'gaps: ' + J(get('caseGaps()')));
+    w.setView('record'); const text = $('record-text').value;
+    ['Summary', 'Conclusion', 'Alert details', ...EXPECT[id].has].forEach(s => ok(section(text, s), 'no section ' + s + '\n' + text));
+    ['Encoded PowerShell', '2026-12-30 09:14 UTC', 'A signed job on many hosts', 'The chain of events decides it', ...EXPECT[id].text].forEach(s => ok(text.includes(s), 'missing: ' + s + '\n' + text));
+    ok(!text.includes('192.0.2.44') && text.includes('192[.]0[.]2[.]44'), 'defang'); ok(!/undefined|null|NaN|\[object/.test(text), text);
+    const plain = record('text'); ok(plain.startsWith('Summary\n-------\n') && !/^#|\*\*/m.test(plain), plain);
+    EXPECT[id].text.forEach(s => ok(plain.includes(s), 'plain text misses: ' + s));
+}));
+
+// --- Record, templates, outcome switching, escalation ---
+test('templates: built-in ones are valid, one fits each outcome, and none leaves out gaps', () => {
+    get("dataFiles['report-templates'].reportTemplates").forEach(t => { eq(why(t, 'cleanReportTemplate'), ''); if (!t.layer) ok(t.sections.some(s => s.part === 'gaps'), t.id); });
+    OUTCOME_IDS.forEach(o => ok(w.app.templates.has(get(`OUTCOMES['${o}'].template`)), o));
+});
+test('templates: changing the outcome keeps the data, suggests the template, and lists what has no place', () => {
+    alert(); say('known', 'Event 77'); w.setOutcome('benign'); w.setField('businessReason', 'Inventory'); w.setField('notes', 'My note'); w.setView('record');
+    eq(key('template').value, 'tp-benign'); ok($('record-text').value.includes('Inventory'), 'reason');
+    w.setOutcome('false-positive'); w.renderAll(); eq(key('template').value, 'false-positive');
+    ok(!$('record-text').value.includes('Inventory') && all('.warnings')[0].textContent.includes('Not in this template: Business reason'), all('.warnings')[0].textContent);
+    ok($('record-text').value.includes('My note') && $('record-text').value.includes('Event 77') && $('record-text').value.includes('Skipped: Seen before?'), 'lost');
+    pickIn(key('template'), 'tp-malicious'); w.setOutcome('benign'); w.renderAll(); eq(key('template').value, 'tp-malicious', 'the user\'s choice stays:');
+    pickIn(key('template'), 'tp-benign'); ok($('record-text').value.includes('Inventory'), 'came back');
+});
+test('escalation: a layer on top of any outcome, and turning it off leaves the notes unchanged', () => {
+    alert(); say('known', 'Event 77'); say('active', 'New process'); w.addEntities('j.doe', 'user'); w.addEntities('192.0.2.44', 'detect'); run("[...app.case.entities.values()][1].verdict = 'Malicious'; setAction('generic.alert/workstation', 'done');");
+    ['', ...OUTCOME_IDS].forEach(o => {
+        w.setOutcome(o); w.app.case.escalate = false; const before = record(); w.app.case.escalate = true; const after = record();
+        ok(after.endsWith(before), 'the notes changed for ' + o); ok(after.startsWith('## Escalation summary\n'), after); w.app.case.escalate = false; eq(record(), before);
+    });
+    w.app.case.escalate = true; w.setField('escalationNeed', 'Isolate the server'); w.setField('escalationFrom', 'Incident lead, today');
+    const top = section(record(), 'Actionable intelligence');
+    ['Isolate the server', 'Incident lead, today', 'j.doe', '2026-12-30 09:14 UTC', 'Event 77', 'Workstation: isolate', '192[.]0[.]2[.]44'].forEach(x => ok(top.includes(x), 'missing ' + x + '\n' + top));
+    ok(section(record(), 'Escalation summary').includes('active attacker'), 'why');
+    w.toggleUrgent(true); w.app.case.escalate = false; key('escalate').click(); eq([w.app.view, w.app.case.escalate], ['record', true]);
+});
+test('templates: placeholders are filled once, unknown ones stay and are flagged', async () => {
+    await load({ totaltriage_custom_report_templates: [template({ sections: [{ text: 'A {{outcome}} B {{alertTitle}} C {{constructor}} D {{users}}' }] })] });
+    start(); w.setField('alertTitle', '{{outcome}} {{nope}}'); w.app.case.template = 'custom.t'; const r = w.buildRecord();
+    eq(r.text, 'A Open B {{outcome}} {{nope}} C {{constructor}} D (not recorded)\n'); eq(r.warnings, ['Unknown placeholder in the template: {{constructor}}']);
+});
+test('templates: the preview warns when gaps are left out', async () => {
+    await load({ totaltriage_custom_report_templates: [template({ sections: [{ part: 'summary' }] })] });
+    start(); say('unknown'); w.app.case.template = 'custom.t'; w.setView('record'); ok(all('.warnings li')[0].textContent.includes('leaves them out'), 'no warning');
+});
+test('templates: broken ones are refused with the place', () => {
+    const cases = [[{ sections: [] }, 'sections must'], [{ sections: [{ part: 'constructor' }] }, 'section 1: "constructor"'], [{ sections: [{ part: 'summary', text: 'x' }] }, 'either part or text'], [{ sections: [{ text: 'a\u202e' }] }, 'section 1 text contains'], [{ format: 'html' }, 'format must'], [{ layer: 'x' }, 'layer'], [{ id: 'A' }, 'id must']];
+    cases.forEach(([x, m]) => { const got = why(template(x), 'cleanReportTemplate'); ok(got.includes(m), J(x) + got); });
+});
+
+test('record: a step about method is a finding only when evidence was written, and its gap always shows', () => {
+    start(); key('step:type').click(); key('answer:process').click(); ok(!record().includes('Kind of activity'), 'noise'); type($('evidence'), 'powershell.exe'); ok(record().includes('Evidence: powershell.exe'), 'evidence lost'); type($('evidence'), ''); key('answer:unknown').click(); ok(section(record(), 'Gaps and skipped checks').includes('Kind of activity'), 'gap lost');
+});
+
+// --- Hostile text in exports ---
+const HOSTILE = ['![x](http://evil.example/a)', '<img src=x onerror=alert(1)>', '`````', 'a | b | c', '# Heading', '- item', '1. one', '[a](javascript:alert(1))', '***bold*** _it_', '&lt;b&gt; &#60;', 'www.evil.example', 'x@evil', '```\n# out\n![x](http://evil.example/a)', '~~~\n# out', '---\n# out', '\\![a](b)', '`a``b` http://evil.example/`x`', '> quote', 'a\n\n\n# out\n<script>alert(1)<\/script>', '| a | b |\n|---|---|', '+ x', '===', 'ftp://evil.example/a_b_', '<http://evil.example>'];
+// Removes fenced blocks and code spans the way CommonMark reads them, and returns the rest without escapes.
+function outsideCode(md) {
+    const lines = md.split('\n'), rest = []; let fence = '';
+    lines.forEach(l => { const m = l.match(/^ {0,3}(`{3,})(.*)$/); if (fence) { if (m && m[1].length >= fence.length && !m[2].trim()) fence = ''; } else if (m && !m[2].includes('`')) fence = m[1]; else rest.push(l); });
+    ok(!fence, 'a fence is still open'); let s = rest.join('\n'), res = '';
+    for (let i = 0; i < s.length;) {
+        if (s[i] === '\\') { res += '\u0000'; i += 2; continue; }
+        if (s[i] === '`') { const run_ = s.slice(i).match(/^`+/)[0]; const close = [...s.slice(i + run_.length).matchAll(/`+/g)].find(m => m[0].length === run_.length); if (close) { res += '\u0001'; i += run_.length * 2 + close.index; continue; } res += run_; i += run_.length; continue; }
+        res += s[i++];
+    }
+    return res;
+}
+function checkSafe(md, label) {
+    const rest = outsideCode(md);
+    [['image or link', /!?\[[^\]\n]*\]\(/], ['HTML', /<[a-z\/!?]/i], ['autolink', /https?:\/\/|www\.|ftp:|\w@\w/i], ['table', /\|/], ['entity', /&#?\w+;/], ['open backtick', /`/], ['fence', /^\s*~~~/m]].forEach(([n, rx]) => ok(!rx.test(rest), `${label}: ${n} in ${J(rest.match(rx)?.[0])}\n${md}`));
+    const heads = rest.split('\n').filter(l => /^\s*(?:[-*+] )?\s*#/.test(l)); eq(heads.filter(l => !/^## [A-Z][\w ,()]+$/.test(l)), [], label + ': headings:');
+    ok(!/^\s*(?:---+|===+|\+ .*)\s*$/m.test(rest), label + ': rule or list\n' + rest);
+}
+function hostileCase(v) {
+    w.app.case = w.eval('newCase()'); w.openPlaybook(G);
+    Object.entries(get('FIELDS')).forEach(([id, f]) => { if (!['time', 'entities'].includes(f.type)) w.setField(id, v); });
+    w.setField('alertTime', '2026-12-30T09:14');
+    w.app.playbooks.get(G).item.steps && Object.keys(w.app.playbooks.get(G).item.steps).forEach((s, i) => { const a = w.app.playbooks.get(G).item.steps[s].answers; w.setAnswer(s, a[i % a.length].id); w.changeAnswer(s, { evidence: v, basis: ['seen', 'told', 'assumed'][i % 3] }); });
+    run(`const v = ${J(v).replace(/<\//g, '<\\/')}; app.case.timeline.push({ at: '2026-12-30T09:15', text: v, recorded: now() }); app.case.ownActions.push({ text: v, status: 'done', at: now() }, { text: v, status: 'todo', at: now() });
+        app.case.entities.set('file\\nx', { type: 'file', sub: '', value: v, verdict: 'Malicious', role: 'actor', note: v });`);
+    w.app.case.escalate = true;
+}
+[true, false].forEach(defang => test(`export: hostile text stays inert in Markdown, defang ${defang ? 'on' : 'off'}`, () => {
+    HOSTILE.forEach(v => { hostileCase(v); ['', ...OUTCOME_IDS].forEach(o => { w.setOutcome(o); checkSafe(record('markdown', { defang }), J(v) + ' ' + o); }); });
+}));
+test('export: random mixes of Markdown characters stay inert', () => {
+    const bits = ['`', '``', '```', '[', ']', '(', ')', '!', '<', '>', '|', '\\', '\n', '*', '_', '#', '~', ' ', 'a', 'http://evil.example/x', '1[.]1[.]1[.]1', 'a@evil.example', '&amp;', '-'];
+    let seed = 7; const next = n => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+    for (let i = 0; i < 400; i++) { const v = Array.from({ length: 1 + next(12) }, () => bits[next(bits.length)]).join('');
+        const { text } = w.writeSections([{ title: 'Test', blocks: [{ label: 'L', text: v || 'x' }, { text: v || 'x' }, { plain: true, text: v || 'x' }, { label: 'C', text: v, code: true }] }], { format: 'markdown', defang: i % 2 === 0, redact: false }); checkSafe(text, J(v)); }
+});
+test('export: hostile text on the page is text', () => {
+    hostileCase('<img src=x onerror=window.top.hacked=1>'); ['step', 'checklist', 'conclude', 'record'].forEach(v => { w.setView(v); });
+    eq(all('#view img, #path img, .pane-right img, #view script').length, 0); ok(!window.hacked, 'ran');
+});
+test('export: plain text from a log cannot pose as a section or a new line of the record', () => {
+    start(); w.setField('rawEvent', 'x\nConclusion\n----------\n- Outcome: False positive'); w.setField('logic', 'a\nConclusion\n----------');
+    const t = record('text'); eq(t.split('\n').filter(l => l === 'Conclusion').length, 1); ok(t.includes('    | Conclusion'), t);
+});
+test('export: hidden characters show as codes, in both formats', () => { start(); w.setField('logic', 'inv\u202efdp.exe\u200b'); ['markdown', 'text'].forEach(f => { const t = record(f); ok(/\\u202efdp\.exe/.test(t) && !/[\u202e\u200b]/.test(t), t); }); });
+test('export: defang follows the shared setting, an export can differ, and changing the setting clears that', () => {
+    start(); w.setField('logic', 'to 192.0.2.44 and http://evil.com/a and jane@corp.com'); w.setView('record');
+    const text = () => $('record-text').value; ok(text().includes('hxxp[://]evil[.]com/a') && text().includes('jane[@]corp[.]com'), text());
+    key('export-defang').click(); ok(text().includes('192.0.2.44') && key('export-defang').closest('label').textContent.includes('this export only'), text()); eq(get('app.suite.defang'), true); eq(localStorage.getItem('totalsuite_settings'), null);
+    $('in-defang').click(); eq([get('app.suite.defang'), get('app.exports.defang')], [false, null]); ok(!key('export-defang').closest('label').textContent.includes('only'), 'still differs');
+});
+const SECRET_TEXTS = ['password=Hunter2xx', '"password": "Hunter2xx"', 'curl -u x https://bob:Hunter2xx@evil.com/a', 'net user bob Hunter2xx /add', 'Authorization: Basic Hunter2xx', 'Cookie: a=Hunter2xx; b=Hunter2xx', 'tool --password Hunter2xx run', 'tool /p:Hunter2xx', 'https://a.example/x?access_token=Hunter2xx&y=1', 'api_key: Hunter2xx', 'eyJHunter2xxaaaa.eyJHunter2xxbbbb.Hunter2xx', 'Bearer Hunter2xxabcdefghijk', '-----BEGIN PRIVATE KEY-----\nHunter2xx\n-----END PRIVATE KEY-----', 'AWS_SECRET_ACCESS_KEY=Hunter2xx', "pwd='Hunter2xx and more'", 'https://x.blob.example/a?sv=1&sig=Hunter2xx'];
+test('export: secrets are removed in both formats, and only the user can turn that off', () => {
+    SECRET_TEXTS.forEach(v => { start_(); w.setField('rawEvent', v); w.setField('notes', v); ['markdown', 'text'].forEach(f => { const t = record(f); ok(!t.includes('Hunter2xx') && !t.includes('and more') && /REMOVED/.test(t), v + '\n' + t); }); });
+    w.setView('record'); ok(key('export-redact').closest('label').textContent.includes('removed)'), 'no count'); key('export-redact').click(); ok($('record-text').value.includes('Hunter2xx') && all('.warnings')[0].textContent.includes('not removed'), 'off');
+    const keep = 'The user reset the password and passed MFA. Basic authentication was used. Bearer of news.'; eq(w.redactSecrets(keep), { text: keep, count: 0 });
+});
+function start_() { w.startNewCase(G); }
+
+// --- Case file ---
+const caseText = () => J(w.makeCaseFile());
+const fullCase = () => { alert(); WALKS.inconclusive(); w.addEntities('http://evil.com/a?x=1 192.0.2.44', 'detect'); w.addEntities('CORP\\j.doe', 'user'); w.addEntities('WS-042', 'host'); run("app.case.timeline.push({ at: '2026-12-30T09:15', text: 'Line 1\\nLine 2', recorded: now() }); app.case.ownActions.push({ text: 'Called Sam', status: 'done', at: now() }); setSign('sensitive', true); setAction('generic.alert/block', 'todo'); app.case.escalate = true; app.case.template = 'tp-benign';"); };
+test('case file: saving and opening gives the same case and the same record', () => {
+    fullCase(); const text = caseText(), before = record(); w.startNewCase(); eq(w.app.view, 'start');
+    w.openCaseText(text); eq(isOpen('notice-modal'), false); eq(caseText(), text); eq(record(), before); eq([w.app.view, w.app.dirty], ['step', false]);
+    ok(text.includes('http://evil.com/a?x=1'), 'real values'); ok(!/"title"|"steps"|"why"|"suite"|"sections"/.test(text), 'holds a playbook, template, or setting');
+});
+test('case file: Save makes a download with a neutral name and says it is not encrypted', async () => {
+    fullCase(); let got; w.HTMLAnchorElement.prototype.click = function () { got = [this.download, this.href]; }; $('save-case').click();
+    ok(/^totaltriage-case-[\d-]+\.json$/.test(got[0]) && got[1].startsWith('blob:'), got[0]); ok(toasts().some(t => t.includes('not encrypted')), toasts().join()); eq(w.app.dirty, false);
+});
+test('case file: the file picker reads a file, checks its size first, and asks before it replaces work', async () => {
+    fullCase(); const text = caseText(); const input = files => ({ files, value: 'x' });
+    await w.readCaseFile(input([{ size: 5000001, text: () => { throw new Error('read'); } }])); ok(toasts().at(-1).includes('too large'), toasts().join());
+    w.setField('notes', 'new'); await w.readCaseFile(input([new w.File([text], 'a.json')])); ok(isOpen('warning-modal'), 'did not ask'); w.closeDialog('warning-modal'); eq(get("field('notes')"), 'new');
+    await w.readCaseFile(input([new w.File([text], 'a.json')])); confirmIt(); eq(get("field('notes')"), '');
+});
+const refuse = (text, message) => { let m = ''; try { w.parseCaseFile(typeof text === 'string' ? text : J(text)); } catch (e) { m = e.message; } ok(m.includes(message), `${message}: got "${m}"`); };
+test('case file: wrong files are refused with a clear message, and the open case stays', () => {
+    refuse('{', 'not valid JSON'); refuse('[]', 'not a case file'); refuse('null', 'not a case file'); refuse({ app: 'totalhunt', case: {} }, 'not saved by TotalTriage'); refuse({ case: {} }, 'not saved by TotalTriage');
+    refuse(w.eval('makeBackup()'), 'this is a backup'); refuse({ app: 'totaltriage', schemaVersion: 2, case: {} }, 'newer version'); refuse({ app: 'totaltriage', schemaVersion: '1', case: {} }, 'schema version'); refuse({ app: 'totaltriage', schemaVersion: 1, case: [] }, 'not valid');
+    refuse(' '.repeat(5000001), 'too large'); start(); w.setField('notes', 'mine'); w.openCaseText('{'); eq(get("field('notes')"), 'mine');
+});
+test('case file: hostile content is dropped piece by piece, and said', () => {
+    const c = JSON.parse('{"playbook":"generic.alert","step":"constructor","trail":["generic.alert","<b>",5],"__proto__":{"polluted":1},"outcome":"toString","confidence":"__proto__","tested":5,"template":"escalation","escalate":"yes","suite":{"theme":"light"},"playbooks":[{"id":"custom.x"}]}');
+    c.answers = [{ playbook: G, step: 'trigger', answer: 'known', basis: 'constructor', evidence: 'E', covered: 'yes', at: 'x', extra: 1 }, { playbook: G, step: 'trigger', answer: 'unknown' }, { playbook: G, step: '__proto__', answer: 'x' }, { playbook: G, step: 'ongoing', answer: 'toString' }, { playbook: '<img>', step: 'a', answer: 'b' }, null, 5];
+    c.fields = { alertTitle: 'T', constructor: 'x', alertTime: 'yesterday', logic: 'x'.repeat(20001), notes: { a: 1 } };
+    c.entities = [{ type: 'ip', value: '1.1.1.1', verdict: 'constructor', role: '__proto__' }, { type: 'ip', value: '1.1.1.1, 2.2.2.2' }, { type: 'constructor', value: 'x' }, { type: 'user', value: 'a\nb' }, { type: 'host', value: '"><img src=x>' }];
+    c.timeline = [{ at: '2026-01-01T00:00', text: 'ok' }, { at: '2026-99-99T00:00', text: 'bad' }, { at: 5 }]; c.actions = [{ playbook: G, id: 'block', status: 'done' }, { playbook: G, id: 'nope', status: 'done' }, { playbook: G, id: 'block', status: 'constructor' }]; c.ownActions = [{ text: 'x', status: 'na' }]; c.signs = { active: true, constructor: true, sensitive: 'yes' };
+    w.openCaseText(J({ app: 'totaltriage', schemaVersion: 1, case: c })); const k = w.app.case;
+    eq([k.answers.size, k.answers.get('generic.alert/trigger')?.basis, k.answers.get('generic.alert/trigger')?.covered, k.step, k.trail.length], [1, 'seen', false, 'ongoing', 1]);
+    eq([[...k.fields.keys()], k.entities.size, [...k.entities.values()][0].verdict, k.timeline.length, k.actions.size, k.ownActions.length, [...k.signs.keys()], k.outcome, k.confidence, k.template, k.escalate], [['alertTitle'], 1, 'Untriaged', 1, 1, 0, ['active'], '', '', '', false]);
+    ok(isOpen('notice-modal') && all('#notice-modal-body li').length > 6, 'not said'); eq([({}).polluted, get('app.suite.theme'), w.app.playbooks.size], [undefined, 'dark', 1]);
+});
+test('case file: a custom playbook that is missing keeps the answers, says which one, and works again after restore', async () => {
+    await load({ totaltriage_custom_playbooks: [small()] }); key('open:custom.one').click(); say('yes', 'Seen'); const text = caseText();
+    await load(); w.openCaseText(text); ok(all('#notice-modal-body li')[0].textContent.includes('"custom.one"'), 'not named'); w.closeDialog('notice-modal');
+    eq(title(), 'This playbook is not in this copy'); eq(caseText(), text, 'kept:'); ok(record().includes('Seen'), 'record'); ['checklist', 'conclude', 'record'].forEach(v => { w.setView(v); ok(title(), v); });
+    importText({ customPlaybooks: [small()] }, 'addItems'); w.closeDialog('settings-modal'); w.setView('step'); eq([title(), get('pathOf(currentPlaybook()).open')], ['Second question?', 'b']);
+});
+test('case data never reaches localStorage or the address', () => {
+    fullCase(); ['step', 'checklist', 'conclude', 'record'].forEach(v => w.setView(v)); w.toggleFavorite(G); w.setSuite('theme', 'light'); w.openSettings(); w.generateBackup();
+    const all_ = Object.entries(localStorage).join('\n') + w.location.href; ['192.0.2.44', 'j.doe', 'WS-042', 'Encoded PowerShell', 'Called Sam', 'Proxy logs'].forEach(x => ok(!all_.includes(x), 'found ' + x));
+});
+test('leaving with unsaved work asks, and a saved or empty case does not', () => {
+    const asks = () => { const e = new w.Event('beforeunload', { cancelable: true }); w.dispatchEvent(e); return e.defaultPrevented; };
+    eq(asks(), false); start(); eq(asks(), false, 'nothing entered:'); w.setField('notes', 'x'); eq(asks(), true); w.renderAll(); $('new-case').click(); ok(isOpen('warning-modal'), 'New did not ask'); w.closeDialog('warning-modal'); w.HTMLAnchorElement.prototype.click = () => {}; w.saveCase(); eq(asks(), false);
+});
+
+// --- Checklist ---
+test('checklist: shows every step, answers there count everywhere, and it can be printed', () => {
+    start(); w.setView('checklist'); const steps = Object.keys(w.app.playbooks.get(G).item.steps); eq(all('.check-row').length, steps.length);
+    pickIn(key('check:real'), 'real'); eq(get("answerOf('generic.alert', 'real').answer"), 'real'); eq(w.app.view, 'checklist'); ok(key('step:real').className.includes('done'), 'path');
+    pickIn(key('check:stakes'), 'privileged'); ok(!$('urgent').classList.contains('hidden'), 'no interrupt'); pickIn(key('check:real'), ''); eq(get("stepState(currentPlaybook(), 'real')"), 'none');
+    let printed = 0; w.print = () => printed++; key('print').click(); eq(printed, 1);
+    const print = [...w.document.styleSheets].flatMap(s => [...s.cssRules]).find(r => r.media?.mediaText === 'print'); ok(print?.cssText.includes('.pane-left'), 'no print rules');
+    key('go:reason').click(); eq([w.app.view, step()], ['step', 'reason']);
+});
+
+// --- Entities and the case pane ---
+test('entities: text, lists, and hostile values', () => {
+    start(); $('entity-input').value = 'from 1[.]1[.]1[.]1 to hxxps://evil[.]com/a and jane@corp.com'; w.submitEntities();
+    eq([...w.app.case.entities.values()].map(e => [e.type, e.sub, e.value]), [['ip', 'IPv4', '1.1.1.1'], ['domain', 'URL', 'https://evil.com/a'], ['email', 'Email', 'jane@corp.com']]);
+    eq(all('.entity-value').map(x => x.textContent)[0], '1[.]1[.]1[.]1'); $('entity-type').value = 'user'; $('entity-input').value = 'CORP\\bob, 1.1.1.1, a\u202eb'; w.submitEntities();
+    ok(w.app.case.entities.has('user\nCORP\\bob') && w.app.case.entities.size === 4 && $('entity-problems').textContent.includes('\\u202e'), $('entity-problems').textContent);
+    pickIn(key('verdict:0'), 'Malicious'); pickIn(key('role:0'), 'actor'); type(key('note:0'), 'C2'); ok(section(record(), 'Entities').includes('verdict: Malicious, role: actor'), record()); key('remove:0').click(); eq(w.app.case.entities.size, 3);
+    $('entity-input').value = 'nothing here'; $('entity-type').value = 'detect'; w.submitEntities(); ok($('entity-problems').textContent.includes('No indicators'), 'silent');
+});
+test('timeline: event time and recording time are separate, and it is sorted', () => {
+    start(); const add = (at, text) => { $('timeline-at').value = at; $('timeline-text').value = text; w.submitTimeline(); }; add('2026-12-30T10:00', 'Later'); add('2026-12-30T08:00', 'Earlier'); add('', 'No time'); eq(w.app.case.timeline.length, 2);
+    const t = section(record(), 'Timeline (UTC)'); ok(t.indexOf('Earlier') < t.indexOf('Later') && /2026-12-30 08:00 UTC:\*\* Earlier \(recorded \d{4}-/.test(t), t);
+});
+test('tools: links hold only the recipe ID, and open without a way back to this tab', () => {
+    start(); w.addEntities('j.doe', 'user'); key('step:baseline').click(); all('.tools .link-btn')[0].click(); key('step:lookup').click(); all('.tools .link-btn')[0].click();
+    ok(w.opened[0][0].endsWith('/TotalHunt/index.html#r=identity.signin.baseline') && w.opened[1][0].endsWith('/TotalOSINT/index.html'), J(w.opened)); ok(w.opened.every(o => o[1] === 'noopener,noreferrer' && !o[0].includes('j.doe')), J(w.opened));
+});
+test('deep link: opens a playbook, never replaces a case, and an unknown one shows a message', async () => {
+    const go = hash => run(`history.replaceState(null, '', ${J(hash)}); applyDeepLink();`); go('#pb=custom.nope'); ok(toasts().at(-1).includes('custom.nope'), 'known shape'); eq(w.app.view, 'start');
+    go('#pb=%3Cimg%3E'); ok(toasts().at(-1).includes('does not name') && !toasts().at(-1).includes('img'), 'odd ID'); go('#pb=generic.alert'); eq(w.app.case.playbook, G); w.setField('notes', 'x'); go('#pb=generic.alert'); eq(get("field('notes')"), 'x');
+});
+
+// --- Shared settings ---
+const look = () => [w.document.body.classList.contains('theme-light') ? 'light' : 'dark', w.document.body.dataset.accent, get('app.suite.defang')];
+Object.entries({ 'not JSON': '{', 'null': 'null', 'an array': '["light"]', 'bad values': { theme: 'pink', accent: 'red;}', defang: 'no' }, 'prototype names': '{"theme":"constructor","accent":"__proto__","defang":"false"}' })
+    .forEach(([name, value]) => test(`suite: bad stored value falls back (${name})`, async () => { await load({ totalsuite_settings: value }); eq(look(), ['dark', 'blue', true]); }));
+test('suite: TotalOSINT settings are read until the shared key exists, and other apps\' keys are never written', async () => {
+    await load({ totalosint_settings: { theme: 'light', accent: 'teal', defang: false }, totalhunt_settings: 'keep' }); eq(look(), ['light', 'teal', false]); eq(localStorage.getItem('totalsuite_settings'), null);
+    w.setSuite('accent', 'rose'); eq(JSON.parse(localStorage.getItem('totalsuite_settings')), { schemaVersion: 1, theme: 'light', accent: 'rose', defang: false }); ok(localStorage.getItem('totalosint_settings').includes('teal') && localStorage.getItem('totalhunt_settings') === 'keep', 'written');
+});
+test('suite: switches save, invalid values are ignored, another tab is followed', () => {
+    w.openSettings(); $('theme-card-light').click(); $('accent-green').click(); $('set-defang').click(); eq(look(), ['light', 'green', false]); w.setSuite('theme', 'x'); w.setSuite('constructor', 'x'); eq(look()[0], 'light');
+    localStorage.setItem('totalsuite_settings', J({ schemaVersion: 1, theme: 'dark', accent: 'amber', defang: true })); w.dispatchEvent(new w.StorageEvent('storage', { key: 'totalsuite_settings' })); eq(look(), ['dark', 'amber', true]);
+});
+
+// --- Backup, restore, Add items, reset ---
+const SAVED = { totaltriage_custom_playbooks: [small()], totaltriage_custom_report_templates: [template()], totaltriage_favorites: [G], totaltriage_settings: { schemaVersion: 1, teach: false }, totalsuite_settings: { schemaVersion: 1, theme: 'light', accent: 'rose', defang: false } };
+test('backup: a generated backup restores to the same state in an empty browser, without case data', async () => {
+    await load(SAVED); start(); w.setField('notes', 'SECRETCASE'); w.openSettings(); await w.generateBackup(); const text = w.clip.text; ok(!text.includes('SECRETCASE') && JSON.parse(text).app === 'totaltriage' && JSON.parse(text).case === undefined, text);
+    await load(); importText(text); eq(errors(), []); w.openSettings(); await w.generateBackup(); eq(w.clip.text, text); eq([look(), get('app.settings.teach')], [['light', 'rose', false], false]);
+    const saved = KEYS.slice(0, 5).map(k => localStorage.getItem(k)); await load(Object.fromEntries(KEYS.slice(0, 5).map((k, i) => [k, saved[i]]))); w.openSettings(); await w.generateBackup(); eq(w.clip.text, text, 'after a reload:');
+});
+test('Add items keeps what is there, asks before it replaces, and touches nothing else', async () => {
+    await load(SAVED); importText({ customPlaybooks: [small('two')], favorites: [], settings: { teach: true } }, 'addItems'); eq([customIds(), get('app.favorites'), get('app.settings.teach'), get('app.settings.unbackedCustom')], [['custom.one', 'custom.two'], [G], false, true]);
+    ok(!$('backup-reminder').classList.contains('hidden'), 'no reminder'); importText({ customPlaybooks: [small('one', { title: 'New' })] }, 'addItems'); ok(isOpen('warning-modal') && $('warning-modal-body').textContent.includes('custom.one'), 'did not ask'); eq(get('app.customPlaybooks[0].title'), 'Small one'); confirmIt(); eq(get('app.customPlaybooks[0].title'), 'New');
+    importText({ customReportTemplates: [template({ id: 'custom.t2' })] }, 'addItems'); eq(get('app.customReportTemplates.length'), 2);
+});
+test('Restore replaces, and asks before it removes custom items', async () => {
+    await load(SAVED); importText({ customPlaybooks: [small('two')] }); ok($('warning-modal-body').textContent.includes('custom.one') && !$('warning-modal-body').textContent.includes('custom.t'), 'did not ask'); eq(customIds(), ['custom.one']); confirmIt(); eq([customIds(), get('app.customReportTemplates.length'), get('app.favorites')], [['custom.two'], 1, [G]]);
+    importText({ favorites: [] }); eq([customIds(), get('app.favorites')], [['custom.two'], []], 'partial:');
+});
+test('import: one bad record is skipped, named with step and field, and never empties the list', async () => {
+    await load(SAVED); const bad = edited(BROKEN['go to nowhere'][0]); importText({ customPlaybooks: [small(), bad, small()] }); eq(customIds(), ['custom.one']); eq(errors(), ['Playbook "custom.bad": step "a": go names a step that does not exist: "zz"', 'Playbook "custom.one": the ID is repeated']);
+    importText({ customPlaybooks: [bad] }); eq(customIds(), ['custom.one']); ok(errors()[0].includes('step "a"'), errors().join());
+});
+test('import: wrong files are refused with a message, and nothing changes', async () => {
+    await load(SAVED); start(); const file = caseText(); const builtin = { ...small(), id: G };
+    [['{', 'not valid JSON'], ['[]', 'no TotalTriage data'], [{ app: 'totalhunt', favorites: [] }, 'another app'], [{ schemaVersion: 2, favorites: [] }, 'newer version'], [{ customPlaybooks: [builtin] }, 'not a custom ID'], [{ playbooks: [builtin] }, 'not a custom ID'], [file, 'case file'], [' '.repeat(1000001), 'too large'], [{ x: 1 }, 'no TotalTriage data'], [{ app: 'total', kind: 'handoff', v: 1 }, 'handoff'], [{ suite: { theme: 'x' } }, 'invalid value']].forEach(([t, m]) => ['restoreBackup', 'addItems'].forEach(how => { importText(t, how); ok(errors().join().includes(m), `${m}: ${errors().join()}`); }));
+    eq([customIds(), look()], [['custom.one'], ['light', 'rose', false]]);
+});
+test('import: every data file pastes into Restore, wrapper and comments included, and is never run', () => {
+    importText(readFile('../data/defaults.js')); eq(errors(), []); importText(readFile('../data/playbook-generic-alert.js')); ok(errors()[0].includes('"generic.alert": this is not a custom ID'), errors().join());
+    importText(`// note\ntotaltriageData('mine', ${J({ customPlaybooks: [small()] })});\n`); eq(customIds(), ['custom.one']); importText("totaltriageData('x', (window.ranIt = 1, {}));"); eq(w.ranIt, undefined);
+});
+const withFiles = files => run(`Object.assign(dataFiles, ${J(files)}); loadState(); renderAll();`);
+test('data: a whole backup pasted into data/defaults.js works, for every user, without being stored', async () => {
+    await load(SAVED); const backup = get('makeBackup()'); await load(); withFiles({ defaults: backup });
+    eq([w.app.playbooks.get('custom.one').source, w.app.templates.has('custom.t'), get('app.favorites'), get('app.settings.teach'), get('app.suite.theme'), customIds()], ['defaults', true, [G], false, 'light', []]); eq(Object.keys(localStorage).filter(k => KEYS.slice(0, 5).includes(k)), []);
+    w.openSettings(); ok($('custom-list').textContent.includes('data/defaults.js') && !$('custom-list').querySelector('button'), 'source');
+});
+test('data: a custom playbook moves between a backup and data/ unchanged, and the data file wins', async () => {
+    await load(SAVED); const mine = get('app.customPlaybooks[0]'); await load({ totaltriage_custom_playbooks: [mine] }); withFiles({ defaults: { customPlaybooks: [mine] } }); eq(toasts(), []); eq(copy(w.app.playbooks.get('custom.one').item), mine);
+    withFiles({ defaults: { customPlaybooks: [{ ...mine, title: 'Other' }] } }); ok(toasts().at(-1).includes('differs'), toasts().join()); eq(w.app.playbooks.get('custom.one').item.title, 'Other');
+    withFiles({ defaults: { playbooks: [{ ...copy(w.app.playbooks.get(G).item), id: 'email.phishing' }] } }); eq(w.app.playbooks.has('email.phishing'), false, 'defaults.js posed as built-in:');
+});
+test('data: a file that did not load is named', () => { run("delete dataFiles['report-templates']; loadState();"); ok(toasts().some(t => t.includes('data/report-templates.js did not load')), toasts().join()); w.startNewCase(G); w.setView('record'); ok(all('.warnings')[0].textContent.includes('No report template'), 'record'); });
+test('Copy as custom: the text can be added as it is, for playbooks and templates', async () => {
+    key('copy:generic.alert').click(); await sleep(20); const text = w.clip.text; importText(text, 'addItems'); eq([errors(), customIds()], [[], ['custom.generic.alert']]); w.closeDialog('settings-modal'); w.setView('start');
+    ok(all('.playbook-item .tag').length === 1, 'not marked'); ok(!/"reviewed"|"version"/.test(text), 'claims a review'); await w.copyAsCustom('customReportTemplates', 'tp-benign'); importText(w.clip.text, 'addItems'); eq(get('app.customReportTemplates[0].id'), 'custom.tp-benign');
+});
+test('custom list: Copy and Remove', async () => { await load(SAVED); w.openSettings(); eq(all('#custom-list li').length, 2); all('#custom-list button').find(b => b.getAttribute('aria-label') === 'Remove custom.one').click(); confirmIt(); eq([customIds(), all('#custom-list li').length, stored('custom_playbooks')], [[], 1, []]); });
+test('stored custom items that are not valid are skipped and reported', async () => { await load({ totaltriage_custom_playbooks: [small(), edited(BROKEN['no why'][0]), { ...small(), id: G }], totaltriage_favorites: '{"a":1}' }); eq(customIds(), ['custom.one']); ok(toasts().some(t => t.includes('skipped: 2')), toasts().join()); eq(w.app.playbooks.get(G).source, 'playbook-generic-alert'); });
+test('Reset Site: deletes this app\'s keys only, and the shared settings only when ticked', async () => {
+    const others = { totalosint_settings: 'a', totalhunt_settings: 'b' }; await load({ ...SAVED, ...others }); w.openSettings(); w.confirmResetSite(); eq($('reset-suite').checked, false); ok($('warning-modal-body').textContent.includes('Also reset Suite settings'), 'no tick'); w.eval('resetSite(false)');
+    eq(KEYS.filter(k => localStorage.getItem(k) !== null).sort(), ['totalhunt_settings', 'totalosint_settings', 'totalsuite_settings']); w.eval('resetSite(true)'); eq(KEYS.filter(k => localStorage.getItem(k) !== null).sort(), ['totalhunt_settings', 'totalosint_settings']); ok(!/localStorage\.clear/.test(readFile('../js/settings.js').replace(/\/\/.*/g, '')), 'clear()');
+});
+
+// --- Keyboard, names, layout (ECOSYSTEM.md sections 3 and 8) ---
+const visible = root => [...root.querySelectorAll('button, input, select, textarea, a[href], summary')].filter(el => !el.disabled && el.checkVisibility());
+const describe = el => el.outerHTML.slice(0, 100);
+const accessibleName = el => (el.getAttribute('aria-label') || (el.getAttribute('aria-labelledby') || '').split(' ').map(id => $(id)?.textContent || '').join(' ').trim() || [...(el.labels || [])].map(l => l.textContent).join(' ') || (['BUTTON', 'A', 'SUMMARY'].includes(el.tagName) ? el.textContent : '')).trim();
+const LONG = 'a-very-long-name-without-any-place-to-break-it-'.repeat(3);
+async function busy(width, height) {
+    await load({ totaltriage_custom_playbooks: [small()], totaltriage_custom_report_templates: [template()] }, width, height);
+    alert(); fill({ logic: LONG }); w.addEntities(LONG + '.example.com 192.0.2.4', 'detect'); w.addEntities('j.doe', 'user'); run(`app.case.timeline.push({ at: '2026-12-30T09:15', text: '${LONG}', recorded: now() }); app.case.ownActions.push({ text: 'Rebuild ${LONG}', status: 'todo', at: now() });`);
+    say('known', LONG); say('active', LONG); w.setOutcome('malicious'); w.app.case.escalate = true; w.renderAll();
+}
+const VIEWS = ['step', 'checklist', 'conclude', 'record', 'start'];
+const DIALOGS = { 'settings-modal': () => w.openSettings(), 'warning-modal': () => { w.openSettings(); w.confirmResetSite(); }, 'guide-modal': () => w.openDialog('guide-modal'), 'notice-modal': () => w.showNotice('Title', ['One']) };
+test('a11y: every control is native and named, and IDs are unique', async () => {
+    await busy(); w.openSettings();
+    VIEWS.forEach(v => { w.setView(v); const list = all('button, input, select, textarea, a[href], summary, [onclick], [tabindex]:not([tabindex="-1"])'); ok(list.length > 40, 'only ' + list.length);
+        list.forEach(el => { ok(['BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'A', 'SUMMARY'].includes(el.tagName), 'not native: ' + describe(el)); ok(/[a-z]{2}/i.test(accessibleName(el)), 'no name: ' + describe(el)); ok(!el.parentElement.closest('button, a'), 'nested: ' + describe(el)); });
+        const ids = all('[id]').map(el => el.id); eq(ids.length, new Set(ids).size, v + ': duplicate IDs:'); });
+});
+test('a11y: fields that can hold case data are kept from spell checkers and form restore', async () => {
+    await busy(); VIEWS.forEach(v => { w.setView(v); all('textarea, input[type="text"], input:not([type])').forEach(el => ok(el.getAttribute('spellcheck') === 'false' && el.getAttribute('autocomplete') === 'off' && el.getAttribute('autocorrect') === 'off' && el.getAttribute('autocapitalize') === 'off' && el.dataset.gramm === 'false', describe(el))); all('input[type="datetime-local"]').forEach(el => eq(el.getAttribute('autocomplete'), 'off', describe(el))); });
+});
+test('a11y: every control shows a focus ring', async () => {
+    const check = root => visible(root).forEach(el => { el.focus({ focusVisible: true }); const ring = w.getComputedStyle(el.closest('.toggle-switch') ? el.nextElementSibling : el); ok(w.document.activeElement === el && ring.outlineStyle === 'solid' && parseFloat(ring.outlineWidth) >= 2, `no ring: ${describe(el)}`); });
+    await busy(); VIEWS.forEach(v => { w.setView(v); check(w.document); }); Object.entries(DIALOGS).forEach(([id, open]) => { open(); check($(id)); while (w.eval('openDialogs.length')) press('Escape'); });
+});
+test('dialogs: role, name, focus in, Tab trap, Escape, focus back', () => {
+    const opener = w.document.querySelector('[title="Settings"]');
+    Object.entries(DIALOGS).forEach(([id, open]) => {
+        const box = $(id).querySelector('.modal'); eq([box.getAttribute('role'), box.getAttribute('aria-modal')], ['dialog', 'true']); ok($(box.getAttribute('aria-labelledby')).textContent.trim(), id); opener.focus(); open(); ok(box.contains(w.document.activeElement), id + ': focus is outside');
+        const list = visible(box).filter(el => el.tagName !== 'SUMMARY'); list.at(-1).focus(); press('Tab'); ok(w.document.activeElement === list[0], id + ': Tab left'); press('Tab', { shiftKey: true }); ok(w.document.activeElement === list.at(-1), id + ': Shift+Tab left');
+        press('Escape'); ok(!isOpen(id), id + ' stayed open'); while (w.eval('openDialogs.length')) press('Escape'); ok(w.document.activeElement === opener, id + ': focus not returned');
+    });
+});
+test('keys: numbers answer, Ctrl+Enter goes on, neither in a field or behind a window', () => {
+    start(); eq(w.document.activeElement.id, 'view-title'); press('1'); eq([get("answerOf('generic.alert', 'trigger').answer"), w.document.activeElement.id], ['known', 'next']);
+    $('evidence').focus(); eq(press('2'), false); eq(get("answerOf('generic.alert', 'trigger').answer"), 'known'); press('Enter', { ctrlKey: true }); eq([step(), w.document.activeElement.id], ['ongoing', 'view-title']);
+    w.openSettings(); press('1'); press('Enter', { ctrlKey: true }); eq([step(), get("stepState(currentPlaybook(), 'ongoing')")], ['ongoing', 'none']); press('Escape'); press('Enter', { ctrlKey: true }, w.document.body); ok(toasts().at(-1).includes('Choose an answer first'), 'silent');
+});
+test('a11y: focus stays on a control through a redraw', () => {
+    start(); const use = k => { key(k).focus(); key(k).click(); eq(w.document.activeElement.dataset.key, k, k); }; use('answer:known'); key('step:history').click(); use('answer:none'); use('covered'); use('teach'); w.toggleUrgent(true); use('sign:privileged'); w.setView('conclude'); use('outcome:benign'); w.setView('record'); use('export-defang'); use('escalate-case'); w.setView('start'); use('fav:generic.alert');
+});
+test('zoom is allowed and reduced motion is respected', () => {
+    eq(w.document.querySelector('meta[name="viewport"]').content, 'width=device-width, initial-scale=1.0'); const rules = [...w.document.styleSheets].flatMap(s => [...s.cssRules]).filter(r => r.media?.mediaText.includes('prefers-reduced-motion')); ok(rules.length === 1 && /transition:\s*none\s*!important/.test(rules[0].cssText), 'no reduced motion rule');
+});
+[320, 390, 900, 1280].forEach(width => test(`layout: no horizontal scroll at ${width} px`, async () => {
+    await busy(width, 700);
+    const check = label => { [w.document.documentElement, ...all('main, .case-bar, .pane-left, .pane-center, .pane-right, .pane-scroll, .modal-body, .modal')].forEach(el => { if (el.getClientRects().length) ok(el.scrollWidth <= el.clientWidth + 1, `${label}: ${el.className || el.tagName} ${el.scrollWidth} > ${el.clientWidth}`); });
+        visible(w.document).filter(el => !el.closest('.toggle-switch')).forEach(el => { const r = el.getBoundingClientRect(); ok(r.right <= w.innerWidth + 1 && r.left >= -1, label + ' off screen: ' + describe(el)); }); };
+    VIEWS.forEach(v => { w.setView(v); check(v); }); w.setView('step'); w.toggleUrgent(true); check('urgent'); ['path', 'case', 'main'].forEach(t => { w.setTab(t); check(t); }); Object.entries(DIALOGS).forEach(([id, open]) => { open(); check(id); while (w.eval('openDialogs.length')) press('Escape'); });
+}));
+test('layout: on a phone the panes are tabs, and all work', async () => {
+    await busy(390, 700); w.setView('step'); const shows = sel => all(sel)[0].getClientRects().length > 0; const tab = t => all('#pane-tabs button').find(b => b.dataset.tab === t).click(); eq([shows('.pane-left'), shows('.pane-center'), shows('.pane-right')], [false, true, false]); tab('case'); eq([shows('.pane-center'), shows('.pane-right')], [false, true]); tab('path'); key('step:real').click(); eq([shows('.pane-left'), shows('.pane-center'), step()], [false, true, 'real']);
+    tab('case'); $('urgent-btn').click(); ok(shows('.pane-center'), 'urgent is hidden behind a tab');
+});
+test('tools: the screenshot page acts only from disk', () => ok(readFile('shot.html').includes("location.protocol === 'file:'"), 'shot.html'));
+
+// --- Colors ---
+function parseColor(c) {
+    const n = c.match(/-?[\d.]+(?:e-?\d+)?/g).map(Number), srgb = c.startsWith('color(srgb');
+    ok(srgb || c.startsWith('rgb'), 'unknown color ' + c);
+    return [...n.slice(0, 3).map(x => srgb ? x * 255 : x), n[3] ?? 1];
+}
+const mix = (under, over, alpha) => under.map((x, i) => x + (over[i] - x) * alpha);
+const luminance = rgb => rgb.map(x => x / 255).map(x => x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4).reduce((sum, x, i) => sum + x * [0.2126, 0.7152, 0.0722][i], 0);
+const ratio = (a, b) => { const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
+function contrast(el, pseudo) {
+    const chain = []; for (let x = el; x; x = x.parentElement) chain.unshift(x);
+    let bg = [255, 255, 255]; const groups = [];
+    chain.forEach(x => {
+        const cs = w.getComputedStyle(x), [r, g, b, a] = parseColor(cs.backgroundColor);
+        if (cs.opacity < 1) groups.unshift([bg, Number(cs.opacity)]);
+        bg = mix(bg, [r, g, b], a);
+    });
+    const [r, g, b, a] = parseColor(w.getComputedStyle(el, pseudo).color);
+    let fg = mix(bg, [r, g, b], a);
+    groups.forEach(([behind, alpha]) => { fg = mix(behind, fg, alpha); bg = mix(behind, bg, alpha); });
+    return ratio(fg, bg);
+}
+function checkContrast(root, label) {
+    let count = 0;
+    const check = (el, pseudo) => { count++; const c = contrast(el, pseudo); ok(c >= 4.5, `${label}: ${c.toFixed(2)} ${pseudo || ''} ${describe(el)}`); };
+    root.querySelectorAll('*').forEach(el => {
+        if (!el.getClientRects().length || el.closest('script, option, kbd[aria-hidden]') || el.matches(':disabled')) return;
+        if (el.matches('textarea, select, input:not([type="checkbox"])')) { check(el); if (el.placeholder) check(el, '::placeholder'); }
+        else if ([...el.childNodes].some(n => n.nodeType === 3 && /[\p{L}\p{N}]/u.test(n.data))) check(el);
+    });
+    return count;
+}
+
+const COLOR_STATES = { ...Object.fromEntries(VIEWS.map(v => [v, () => w.setView(v)])), urgent: () => { w.setView('step'); w.toggleUrgent(true); key('step:history').click(); key('answer:none').click(); ['success', 'error', 'warning'].forEach(t => w.showToast('Text', t)); }, settings: () => importText({ customPlaybooks: [small('z'), { id: 'x' }] }, 'addItems'), warning: () => DIALOGS['warning-modal'](), guide: () => DIALOGS['guide-modal']() };
+Object.entries(COLOR_STATES).forEach(([name, open]) => test(`contrast: text is at least 4.5:1 in both themes and six accents (${name})`, async () => {
+    await busy(); const style = w.document.createElement('style'); style.textContent = '* { transition: none !important; animation: none !important; }'; w.document.head.append(style); open();
+    for (const theme of ['dark', 'light']) for (const accent of ['blue', 'teal', 'violet', 'amber', 'rose', 'green']) { w.setSuite('theme', theme); w.setSuite('accent', accent); all('.toast').forEach(t => t.classList.add('visible')); ok(checkContrast(w.document.body, `${theme} ${accent}`) > 15, 'too little text checked'); }
+}));
+
+// --- Runner ---
+(async () => {
+    // On a real origin this page would overwrite the visitor's saved settings.
+    if (location.protocol !== 'file:') { out.textContent = 'Run this page from disk. See tools/README.md.'; return; }
+    const saved = KEYS.map(k => [k, localStorage.getItem(k)]);
+    try {
+        const query = new URLSearchParams(location.search);
+        if (query.has('records')) { out.textContent = await printRecords(query.get('records') === 'text' ? 'text' : 'markdown', query.get('escalate') === '1'); return; }
+        const failures = [];
+        const part = new URLSearchParams(location.search).get('part'), [index, parts] = (part || '1/1').split('/').map(Number);
+        if (!(index >= 1 && index <= parts)) throw new Error('bad part: ' + part);
+        const chosen = tests.filter((t, i) => i % parts === index - 1);
+        for (const [name, fn] of chosen) {
+            try { await load(); await fn(); } catch (e) { failures.push(`FAIL ${name}: ${e.message}`); }
+        }
+        out.textContent = [`RESULT: PASS ${chosen.length - failures.length} / FAIL ${failures.length}${part ? ` (part ${part} of ${tests.length} tests)` : ''}`, ...failures].join('\n');
+    } catch (e) {
+        out.textContent = 'RESULT: ERROR ' + e.message;
+    } finally {
+        saved.forEach(([k, v]) => v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v));
+    }
+})();
+</script>
+</body>
+</html>

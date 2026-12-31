@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <!-- The browser enforces "no network calls": nothing can be fetched, and only the app's own files load. It does not block opening links. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file: 'unsafe-inline'; style-src 'self' file: 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+    <meta name="referrer" content="no-referrer">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TotalTriage</title>
+
+    <!-- === Metadata === -->
+    <meta name="description" content="TotalTriage guides you from a security alert to a conclusion you can defend, one question at a time, and writes the case record along the way. Client-side only.">
+
+    <!-- === Favicon === -->
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧭</text></svg>">
+
+    <!-- === Styles === -->
+    <link rel="stylesheet" href="./css/base.css">
+    <link rel="stylesheet" href="./css/layout.css">
+    <link rel="stylesheet" href="./css/dialogs.css">
+    <link rel="stylesheet" href="./css/responsive.css">
+</head>
+<body data-accent="blue">
+
+<!-- === Header === -->
+<header>
+    <div class="branding">
+        <span aria-hidden="true" style="font-size: 1.5rem;">🧭</span>
+        <h1 class="logo-text">TotalTriage</h1>
+    </div>
+    <div style="display:flex; gap:12px; align-items:center;">
+        <a href="https://github.com/jhatzimalis/TotalTriage" class="icon-btn" target="_blank" rel="noopener noreferrer" style="opacity:0.8; transition:opacity 0.2s;" onmouseover="this.style.opacity='1'" onmouseout="this.style.opacity='0.8'" title="GitHub Repo" aria-label="GitHub repository, opens in a new tab">
+            <svg height="20" aria-hidden="true" viewBox="0 0 16 16" version="1.1" width="20" fill="currentColor">
+                <path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"></path>
+            </svg>
+        </a>
+        <div style="width: 1px; height: 18px; background: var(--text-muted); opacity: 0.5;"></div>
+        <button class="icon-btn" onclick="openDialog('guide-modal')" title="Quick guide" aria-label="Quick guide" style="font-weight:700;">?</button>
+        <button class="icon-btn" onclick="openSettings()" title="Settings" aria-label="Settings">⚙️</button>
+    </div>
+</header>
+
+<!-- === Case Bar === -->
+<div class="case-bar" id="case-bar">
+    <div class="tabs hidden" id="view-tabs" role="group" aria-label="View">
+        <button data-view="step">Step</button>
+        <button data-view="checklist">Checklist</button>
+        <button data-view="conclude">Conclude</button>
+        <button data-view="record">Record</button>
+    </div>
+    <div class="case-actions">
+        <button class="chip-btn urgent-btn hidden" id="urgent-btn" aria-expanded="false" aria-controls="urgent" onclick="toggleUrgent()"><span aria-hidden="true">🚨</span> Urgent<span id="urgent-count"></span></button>
+        <button class="chip-btn hidden" id="new-case" onclick="whenSafe('Close this case and start a new one?', () => startNewCase())">New</button>
+        <button class="chip-btn" id="open-case" title="Open a case file" onclick="pickCaseFile()">Open</button>
+        <button class="chip-btn hidden" id="save-case" onclick="saveCase()">Save<span class="hidden" id="save-dot"><span aria-hidden="true"> ●</span><span class="sr-only">, not saved yet</span></span></button>
+        <input type="file" class="hidden" id="case-file" accept=".json,application/json" aria-label="Case file" onchange="readCaseFile(this)">
+    </div>
+</div>
+<div class="tabs pane-tabs hidden" id="pane-tabs" role="group" aria-label="Pane">
+    <button data-tab="path">Path</button>
+    <button data-tab="main">Work</button>
+    <button data-tab="case">Case</button>
+</div>
+
+<!-- === Main Interface === -->
+<main class="no-case" data-tab="main">
+    <!-- === Left Pane: Path === -->
+    <nav class="pane-left" aria-label="Path">
+        <div class="pane-header-container"><div class="pane-header-title">Path</div></div>
+        <div class="pane-scroll" id="path"></div>
+    </nav>
+
+    <!-- === Center Pane: Urgent Panel and View === -->
+    <div class="pane-center" role="region" aria-label="Current page">
+        <section class="urgent hidden" id="urgent" aria-label="Urgent"></section>
+        <div class="view" id="view"></div>
+    </div>
+
+    <!-- === Right Pane: Case === -->
+    <div class="pane-right" role="region" aria-label="Case">
+        <div class="pane-header-container"><div class="pane-header-title">Case</div></div>
+        <div class="pane-scroll">
+            <details class="case-box" id="entities-box" open>
+                <summary>Entities<span id="entity-count"></span></summary>
+                <label class="sr-only" for="entity-type">Type of the entities to add</label>
+                <select class="form-select" id="entity-type">
+                    <option value="detect">Find indicators in the text</option>
+                    <option value="user">Users</option>
+                    <option value="host">Hosts</option>
+                    <option value="process">Processes, one per line</option>
+                    <option value="file">Files, one per line</option>
+                </select>
+                <textarea class="form-input" id="entity-input" rows="2" aria-label="Entities to add" placeholder="Paste text or a list, defanged or not" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" data-gramm="false"></textarea>
+                <button class="chip-btn" onclick="submitEntities()">Add entities</button>
+                <p class="problems" id="entity-problems" role="status"></p>
+                <ul class="entity-list" id="entity-list"></ul>
+            </details>
+            <details class="case-box" open>
+                <summary>Timeline<span id="timeline-count"></span></summary>
+                <label class="field-hint" for="timeline-at">Event time (UTC)</label>
+                <input class="form-input" type="datetime-local" id="timeline-at" autocomplete="off">
+                <textarea class="form-input" id="timeline-text" rows="2" maxlength="20000" aria-label="What happened" placeholder="What happened" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" data-gramm="false"></textarea>
+                <button class="chip-btn" onclick="submitTimeline()">Add event</button>
+                <ul class="row-list" id="timeline-list"></ul>
+            </details>
+            <details class="case-box">
+                <summary>Other actions<span id="own-count"></span></summary>
+                <textarea class="form-input" id="own-text" rows="2" maxlength="20000" aria-label="Action taken or planned" placeholder="An action that is not in the playbook" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" data-gramm="false"></textarea>
+                <button class="chip-btn" onclick="submitOwnAction()">Add action</button>
+                <ul class="row-list" id="own-actions"></ul>
+            </details>
+            <details class="case-box" open>
+                <summary>Notes</summary>
+                <textarea class="form-input" id="case-notes" rows="4" aria-label="Notes" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" data-gramm="false"></textarea>
+            </details>
+        </div>
+        <div class="pane-footer">
+            <span>The case stays in this tab until you save it.</span>
+            <label class="flex-gap" title="Show and export indicators defanged. The case file always holds real values.">
+                <span>Defang</span>
+                <span class="toggle-switch"><input type="checkbox" role="switch" id="in-defang" onchange="setSuite('defang', this.checked)"><span class="toggle-slider"></span></span>
+            </label>
+        </div>
+    </div>
+</main>
+
+<!-- === Settings Modal === -->
+<div class="modal-overlay" id="settings-modal">
+    <div role="dialog" aria-modal="true" aria-labelledby="settings-modal-title" class="modal">
+        <div class="modal-header">
+            <span id="settings-modal-title">Settings</span>
+            <button class="icon-btn" title="Close" aria-label="Close" onclick="closeDialog('settings-modal')">×</button>
+        </div>
+        <div class="modal-body" style="display:flex; flex-direction:column; gap:20px;">
+            <div>
+                <div id="set-theme-label" class="set-label">Theme</div>
+                <div role="group" aria-labelledby="set-theme-label" style="display:flex; gap:15px;">
+                    <button class="theme-card" id="theme-card-dark" style="flex:1;" onclick="setSuite('theme', 'dark')" aria-pressed="false">
+                        <span class="theme-emoji" aria-hidden="true">🌙</span>
+                        <span style="font-weight:600;">Dark Mode</span>
+                    </button>
+                    <button class="theme-card" id="theme-card-light" style="flex:1;" onclick="setSuite('theme', 'light')" aria-pressed="false">
+                        <span class="theme-emoji" aria-hidden="true">☀️</span>
+                        <span style="font-weight:600;">Light Mode</span>
+                    </button>
+                </div>
+            </div>
+            <div>
+                <div id="set-accent-label" class="set-label">Accent color</div>
+                <div role="group" aria-labelledby="set-accent-label" class="accent-list">
+                    <button class="accent-btn" id="accent-blue" onclick="setSuite('accent', 'blue')" aria-pressed="false"><span class="accent-swatch" data-accent="blue" aria-hidden="true"></span>Blue</button>
+                    <button class="accent-btn" id="accent-teal" onclick="setSuite('accent', 'teal')" aria-pressed="false"><span class="accent-swatch" data-accent="teal" aria-hidden="true"></span>Teal</button>
+                    <button class="accent-btn" id="accent-violet" onclick="setSuite('accent', 'violet')" aria-pressed="false"><span class="accent-swatch" data-accent="violet" aria-hidden="true"></span>Violet</button>
+                    <button class="accent-btn" id="accent-amber" onclick="setSuite('accent', 'amber')" aria-pressed="false"><span class="accent-swatch" data-accent="amber" aria-hidden="true"></span>Amber</button>
+                    <button class="accent-btn" id="accent-rose" onclick="setSuite('accent', 'rose')" aria-pressed="false"><span class="accent-swatch" data-accent="rose" aria-hidden="true"></span>Rose</button>
+                    <button class="accent-btn" id="accent-green" onclick="setSuite('accent', 'green')" aria-pressed="false"><span class="accent-swatch" data-accent="green" aria-hidden="true"></span>Green</button>
+                </div>
+            </div>
+            <div class="flex-gap">
+                <label class="toggle-switch"><input type="checkbox" role="switch" aria-labelledby="set-defang-label" aria-describedby="set-defang-desc" id="set-defang" onchange="setSuite('defang', this.checked)"><span class="toggle-slider"></span></label>
+                <div>
+                    <div id="set-defang-label" style="font-weight:600; font-size:0.9rem;">Defang</div>
+                    <div id="set-defang-desc" class="set-note" style="margin:0;">Show indicators defanged, such as 1[.]1[.]1[.]1. Case files always hold real values.</div>
+                </div>
+            </div>
+            <div>
+                <div class="set-label">Custom playbooks and report templates</div>
+                <ul class="custom-list" id="custom-list"></ul>
+                <p class="set-note hidden" id="backup-reminder" role="status"><b>Your custom items changed since the last backup.</b> Clearing browser data removes them.</p>
+            </div>
+            <div>
+                <label for="backup-area" class="set-label">Backup, restore, and add</label>
+                <p class="set-note">A backup holds custom playbooks, report templates, favorites, and settings. It never holds case data. Paste a backup or a data file here. <b>Restore</b> replaces what the text holds. <b>Add items</b> only adds custom items. Do not put case data in custom items, and remember that saved files are not encrypted and clipboard history can keep what you copy.</p>
+                <textarea id="backup-area" class="backup-textarea" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" data-gramm="false" placeholder="Paste JSON here"></textarea>
+                <ul class="import-errors" id="import-errors" aria-live="polite"></ul>
+            </div>
+        </div>
+        <div class="modal-actions">
+            <button class="btn-fancy" onclick="generateBackup()">
+                <div aria-hidden="true" class="btn-fancy-icon">💾</div>
+                <div class="btn-fancy-text">Generate Backup</div>
+            </button>
+            <button class="btn-fancy btn-primary" onclick="restoreBackup()">
+                <div aria-hidden="true" class="btn-fancy-icon">🔄</div>
+                <div class="btn-fancy-text">Restore</div>
+            </button>
+            <button class="btn-fancy" onclick="addItems()">
+                <div aria-hidden="true" class="btn-fancy-icon">➕</div>
+                <div class="btn-fancy-text">Add items</div>
+            </button>
+            <button class="btn-fancy" style="margin-left: auto;" onclick="confirmResetSite()">
+                <div aria-hidden="true" class="btn-fancy-icon" style="background: transparent;">⚠️</div>
+                <div class="btn-fancy-text">Reset Site</div>
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- === Guide Modal === -->
+<div class="modal-overlay" id="guide-modal">
+    <div role="dialog" aria-modal="true" aria-labelledby="guide-modal-title" class="modal" style="max-width:560px;">
+        <div class="modal-header">
+            <span id="guide-modal-title">Quick guide</span>
+            <button class="icon-btn" title="Close" aria-label="Close" data-autofocus onclick="closeDialog('guide-modal')">×</button>
+        </div>
+        <div class="modal-body guide">
+            <ol class="guide-steps">
+                <li><b>Start</b> with <b>I have an alert</b>, or choose a playbook.</li>
+                <li><b>Answer one question at a time.</b> "Can't tell" is always an answer. It records what was missing and moves on.</li>
+                <li><b>Write what you saw</b> and where. An answer with evidence is a finding, and an assumption is kept apart.</li>
+                <li><b>Jump anywhere</b> with the path, or work in the <b>Checklist</b>. Changing an answer keeps the work you did.</li>
+                <li><b>Urgent</b> shows containment at any time. It opens by itself when an answer calls for it.</li>
+                <li><b>Conclude</b>, then copy the <b>Record</b> into your ticket.</li>
+            </ol>
+            <h3>Privacy and limits</h3>
+            <ul>
+                <li>The case stays in this tab and is gone when you close it. <b>Save</b> writes it to a file, which is not encrypted.</li>
+                <li>Custom items, favorites, and settings are saved in this browser. Do not put case data in them.</li>
+                <li>Removing secrets from a record is best effort. Read a record before you share it. Clipboard history or sync can keep what you copy.</li>
+                <li>This is guidance. Your organization's own procedures come first.</li>
+                <li>TotalTriage cannot protect you from a malicious browser extension, a compromised computer, another page on the same web address (or, from disk, another local HTML file), or a compromised GitHub account.</li>
+            </ul>
+            <p class="guide-note">Shortcuts on a step: <kbd>1</kbd> to <kbd>9</kbd> choose an answer. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> (<kbd>⌘</kbd>+<kbd>Enter</kbd> on a Mac) goes on. <kbd>Esc</kbd> closes a window.</p>
+        </div>
+    </div>
+</div>
+
+<!-- === Notice Modal === -->
+<div class="modal-overlay" id="notice-modal" style="z-index:2500;">
+    <div role="dialog" aria-modal="true" aria-labelledby="notice-modal-title" aria-describedby="notice-modal-body" class="modal" style="max-width:520px;">
+        <div class="modal-header">
+            <span id="notice-modal-title">Notes</span>
+            <button class="icon-btn" title="Close" aria-label="Close" data-autofocus onclick="closeDialog('notice-modal')">×</button>
+        </div>
+        <div class="modal-body" id="notice-modal-body" style="font-size:0.9rem; overflow-wrap:anywhere;"></div>
+    </div>
+</div>
+
+<!-- === Warning Modal === -->
+<div class="modal-overlay" id="warning-modal" style="z-index:3000;">
+    <div role="dialog" aria-modal="true" aria-labelledby="warning-modal-title" aria-describedby="warning-modal-body" class="modal" style="max-width:450px;">
+        <div class="modal-header warning-header" style="background: var(--danger); color: white; border-bottom: none;">
+            <span id="warning-modal-title"><span aria-hidden="true">⚠️</span> Please confirm</span>
+            <button class="icon-btn" title="Close" aria-label="Close" style="color:white;" onclick="closeDialog('warning-modal')">×</button>
+        </div>
+        <div class="modal-body" id="warning-modal-body" style="font-size:0.9rem; overflow-wrap:anywhere;"></div>
+        <div class="modal-actions" style="justify-content:flex-end;">
+            <button class="btn-fancy" data-autofocus onclick="closeDialog('warning-modal')">
+                <div class="btn-fancy-text">Cancel</div>
+            </button>
+            <button class="btn-fancy btn-primary" style="background:var(--danger); border-color:var(--danger);" id="warning-modal-confirm">
+                <div class="btn-fancy-text">Proceed</div>
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- === Toasts and Announcements === -->
+<div class="toast-container" id="toast-container" role="status" aria-atomic="false"></div>
+<div class="sr-only" id="announce" role="status"></div>
+
+<!-- === Scripts === -->
+<!-- Classic scripts, so the app also runs from disk. The order matters. -->
+<script src="./js/data.js"></script>
+<script src="./data/playbook-generic-alert.js"></script>
+<script src="./data/report-templates.js"></script>
+<script src="./data/defaults.js"></script>
+<script src="./js/utils.js"></script>
+<script src="./js/tlds.js"></script>
+<script src="./js/state.js"></script>
+<script src="./js/extract.js"></script>
+<script src="./js/validation.js"></script>
+<script src="./js/catalog.js"></script>
+<script src="./js/engine.js"></script>
+<script src="./js/record.js"></script>
+<script src="./js/templates.js"></script>
+<script src="./js/casefile.js"></script>
+<script src="./js/storage.js"></script>
+<script src="./js/ui.js"></script>
+<script src="./js/dialogs.js"></script>
+<script src="./js/settings.js"></script>
+<script src="./js/main.js"></script>
+</body>
+</html>

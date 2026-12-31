@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>TotalTriage screenshot wrapper</title>
+<style>html, body { margin: 0; background: #888; overflow: hidden; } iframe { display: block; border: 0; }</style>
+</head>
+<body>
+<!-- See README.md for the parameters. All data here is invented. -->
+<iframe id="app"></iframe>
+<script>
+const q = new URLSearchParams(location.search);
+const frame = document.getElementById('app');
+frame.style.width = (parseInt(q.get('w'), 10) || 1280) + 'px';
+frame.style.height = (parseInt(q.get('h'), 10) || 900) + 'px';
+frame.onload = () => {
+    const w = frame.contentWindow;
+    // No caret blink or transitions, so repeated shots are identical.
+    const style = w.document.createElement('style');
+    style.textContent = '* { caret-color: transparent !important; transition: none !important; animation: none !important; }';
+    w.document.head.appendChild(style);
+    const run = code => { const s = w.document.createElement('script'); s.textContent = code; w.document.head.appendChild(s); };
+    w.setSuite('theme', q.get('theme') === 'light' ? 'light' : 'dark');
+    w.setSuite('accent', q.get('accent') || 'blue');
+    w.setSuite('defang', true);
+    const state = q.get('state') || 'start';
+    if (state !== 'start') run(`
+        startNewCase('generic.alert');
+        const put = (id, text) => setField(id, text);
+        put('alertTitle', 'Encoded PowerShell started by Office'); put('alertSource', 'Example EDR, rule "Office child process"'); put('alertTime', '2026-12-30T09:14');
+        put('rawEvent', 'parent=WINWORD.EXE process=powershell.exe\\ncmd="powershell -enc SQBFAFgA..."\\nremote=http://192.0.2.44/a.ps1 password=Winter2026!');
+        put('statement', 'Word on WS-042 started PowerShell for j.doe, which downloaded a script from 192.0.2.44 at 09:14 UTC');
+        addEntities('http://192.0.2.44/a.ps1 192.0.2.44', 'detect'); addEntities('j.doe', 'user'); addEntities('WS-042', 'host');
+        [...app.case.entities.values()].slice(0, 2).forEach(e => { e.verdict = 'Malicious'; });
+        app.case.timeline.push({ at: '2026-12-30T09:11', text: 'j.doe opened invoice.docm from an email', recorded: now() });
+        const say = (step, answer, evidence = '', extra = {}) => { setAnswer(step, answer); changeAnswer(step, { evidence, ...extra }); };
+        say('trigger', 'known', 'EDR event: WINWORD.EXE started powershell.exe with an encoded command.');
+        say('ongoing', 'stopped', 'The EDR ended the process at 09:15. No newer events for WS-042.');
+    `);
+    if (state === 'step') run(`goToStep('trigger');`);
+    if (state === 'absence') run(`goToStep('history'); chooseAnswer('history', 'none');`);
+    if (state === 'urgent') run(`goToStep('stakes'); chooseAnswer('stakes', 'privileged');`);
+    if (['checklist', 'conclude', 'record'].includes(state)) run(`
+        say('stakes', 'none', 'j.doe is a standard user in Sales. WS-042 is a laptop.'); say('real', 'real', 'Raw event matches the parsed fields.'); say('statement', 'written');
+        say('history', 'none', 'SIEM and tickets, 90 days.', { covered: true }); say('reason', 'none', 'IT has no such job.'); say('type', 'process');
+        say('lookup', 'clean'); say('baseline', 'unknown', 'The EDR keeps 7 days.'); say('around', 'bad', 'invoice.docm was opened at 09:11.'); say('others', 'none', 'Searched all EDR hosts for the address.', { covered: true });
+        say('verdict', 'malicious', 'The download matches what we expected if malicious.'); say('reach', 'limited', 'No remote logons from WS-042.', { covered: true }); say('entry', 'known', 'Phishing message with invoice.docm.');
+        setOutcome('malicious'); app.case.confidence = 'high'; put('reasoning', 'Word started an encoded download right after a macro document from an unknown sender was opened.');
+        put('opposite', 'A signed macro and a known internal address.'); app.case.tested = 'yes'; put('impact', 'One laptop. The EDR ended the script after one minute.');
+        put('recommendations', 'Block macros in documents from the internet.\\nRemove the message from all mailboxes after saving a copy.');
+        setAction('generic.alert/workstation', 'done'); setAction('generic.alert/account', 'todo'); setAction('generic.alert/save-logs', 'done');
+        app.case.escalate = ${q.get('escalate') === '1'}; put('escalationNeed', 'Approval to rebuild WS-042.');
+        setView('${state}');
+    `);
+    if (state === 'case') run(`goToStep('ongoing'); setTab('case');`);
+    if (state === 'path') run(`goToStep('ongoing'); setTab('path');`);
+    if (state === 'settings') run(`applyImport({ customPlaybooks: [JSON.parse(copyAsCustomText('customPlaybooks', currentPlaybook())).customPlaybooks[0]] }, true); openSettings();`);
+    if (state === 'warning') run(`openSettings(); confirmResetSite();`);
+    if (state === 'guide') run(`openDialog('guide-modal');`);
+    if (q.get('format')) run(`app.exports.format = '${q.get('format') === 'text' ? 'text' : 'markdown'}'; renderView();`);
+    if (q.get('to')) w.document.querySelector(q.get('to')).scrollIntoView({ block: 'start' });
+};
+// On a real origin this would change the visitor's saved settings.
+if (location.protocol === 'file:') frame.src = '../index.html';
+</script>
+</body>
+</html>
