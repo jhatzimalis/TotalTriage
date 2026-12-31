@@ -114,7 +114,7 @@ function setTab(tab) { app.tab = tab; renderCaseBar(); }
 const hasCase = () => !!app.case.playbook;
 
 function renderAll() {
-    if(app.view !== 'start' && !hasCase()) app.view = 'start';
+    if(!['start', 'template'].includes(app.view) && !hasCase()) app.view = 'start';
     renderCaseState();
     renderView();
     renderCasePane();
@@ -125,9 +125,10 @@ function renderCaseState() { renderCaseBar(); renderUrgent(); renderPath(); }
 function renderCaseBar() {
     const started = hasCase(), main = document.querySelector('main');
     main.dataset.tab = app.tab;
-    main.classList.toggle('no-case', !started);
+    // The template editor needs the whole width.
+    main.classList.toggle('no-case', !started || app.view === 'template');
     byId('view-tabs').classList.toggle('hidden', !started);
-    byId('pane-tabs').classList.toggle('hidden', !started);
+    byId('pane-tabs').classList.toggle('hidden', !started || app.view === 'template');
     document.querySelectorAll('#view-tabs button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === app.view)));
     document.querySelectorAll('#pane-tabs button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tab === app.tab)));
     ['new-case', 'save-case', 'urgent-btn'].forEach(id => byId(id).classList.toggle('hidden', !started));
@@ -265,7 +266,7 @@ function toolRow(t) {
 // === JS: Views ===
 function renderView() {
     const box = byId('view');
-    const build = { start: startView, intake: intakeView, step: stepView, checklist: checklistView, conclude: concludeView, record: recordView }[app.view];
+    const build = { start: startView, intake: intakeView, step: stepView, checklist: checklistView, conclude: concludeView, record: recordView, template: templateView }[app.view];
     keepFocus(box, () => { box.replaceChildren(...build().flat().filter(Boolean)); refreshIntake(); });
     box.dataset.view = app.view;
     flagSecrets(box);
@@ -296,7 +297,8 @@ function startView() {
                 h('button', { class: 'icon-btn', 'data-key': `copy:${item.id}`, 'aria-label': `Copy as custom: ${item.title}`, title: 'Copy as custom', onclick: () => copyAsCustom('customPlaybooks', item.id) }, '🧩'),
                 h('button', { class: `icon-btn fav${fav ? ' on' : ''}`, 'data-key': `fav:${item.id}`, 'aria-pressed': String(fav), 'aria-label': `Favorite: ${item.title}`, title: 'Favorite', onclick: () => toggleFavorite(item.id) }, fav ? '★' : '☆'));
         })),
-        !list.length && h('p', { class: 'empty-hint' }, 'No playbooks were loaded. Check that the data folder is next to index.html.')
+        !list.length && h('p', { class: 'empty-hint' }, 'No playbooks were loaded. Check that the data folder is next to index.html.'),
+        h('div', { class: 'button-row' }, button('Edit report templates', () => openTemplateEditor(), { 'data-key': 'edit-templates' }))
     ];
 }
 function toggleFavorite(id) {
@@ -399,39 +401,121 @@ function concludeView() {
 }
 
 // --- Record ---
+let sectionsOpen = false;
+const openNotes = new Set(); // sections with an empty note field on the page
+
 function recordView() {
     const c = app.case, x = app.exports, record = buildRecord(), template = currentTemplate();
     const suggested = suggestedTemplate(), differs = x.defang !== null && x.defang !== app.suite.defang;
-    const set = patch => { Object.assign(x, patch); renderView(); };
+    const set = patch => replaceEdits(() => { Object.assign(x, patch); renderView(); });
     const toggle = (label, checked, onchange, key) => h('label', { class: 'check-label' }, h('input', { type: 'checkbox', checked, 'data-key': key, onchange: e => onchange(e.target.checked) }), label);
-    const lost = record.unplaced.filter(p => p !== 'gaps').map(p => PARTS[p].title);
     const templates = Object.fromEntries([...app.templates.values()].filter(t => !t.item.layer).map(({ item, custom }) => [item.id, `${item.name}${custom ? ' (custom)' : ''}${item.id === suggested ? ', fits the outcome' : ''}`]));
     return [
         viewTitle('Case record'),
         template && h('div', { class: 'export-options' },
-            h('label', { class: 'basis' }, h('span', {}, 'Report template'), choices(template.id, templates, v => { c.template = v === suggested ? '' : v; app.dirty = true; renderCaseBar(); renderView(); }, { 'data-key': 'template' })),
+            h('label', { class: 'basis' }, h('span', {}, 'Report template'), choices(template.id, templates, v => replaceEdits(() => useTemplate(v)), { 'data-key': 'template' })),
+            button('Edit this template', () => openTemplateEditor(template.id), { 'data-key': 'edit-template' }),
             h('label', { class: 'basis' }, h('span', {}, 'Format'), choices(exportFormat(), { markdown: 'Markdown', text: 'Plain text' }, v => set({ format: v }), { 'data-key': 'format' })),
             toggle(`Defang indicators${differs ? ' (this export only)' : ''}`, exportDefang(), v => set({ defang: v === app.suite.defang ? null : v }), 'export-defang'),
             toggle(`Remove secrets${record.removed ? ` (${record.removed} removed)` : ''}`, x.redact, v => set({ redact: v }), 'export-redact'),
-            toggle('Escalate this case', c.escalate, v => { c.escalate = v; app.dirty = true; renderCaseBar(); renderView(); }, 'escalate-case')),
-        c.escalate && h('div', { class: 'fields boxed' }, h('p', { class: 'field-hint' }, 'A summary and the actionable intelligence go on top. The notes below them stay as they are.'), fieldControl('escalationNeed'), fieldControl('escalationFrom')),
-        h('ul', { class: 'warnings', role: 'status' }, ...record.warnings.map(w => h('li', {}, w)), lost.length > 0 && h('li', {}, `Not in this template: ${lost.join(', ')}. It stays in the case.`), !x.redact && h('li', {}, 'Passwords, tokens, and keys are not removed from this export.')),
-        h('textarea', { class: 'form-input record-text', id: 'record-text', readonly: true, 'aria-label': 'Record text', 'data-key': 'record-text', ...PRIVATE_FIELD, value: record.text }),
+            toggle('Escalate this case', c.escalate, v => replaceEdits(() => { c.escalate = v; app.dirty = true; renderCaseBar(); renderView(); }), 'escalate-case')),
+        c.escalate && h('div', { class: 'fields boxed' }, h('p', { class: 'field-hint' }, 'A summary and the actionable intelligence go on top. The notes below them stay as they are.'), fieldControl('escalationNeed'), fieldControl('escalationFrom'),
+            escalationLayer() && h('div', {}, button('Edit the escalation template', () => openTemplateEditor(escalationLayer().id), { 'data-key': 'edit-escalation' }))),
+        template && sectionsPanel(template, record),
+        h('ul', { class: 'warnings', id: 'record-warnings', role: 'status' }, ...recordWarnings(record)),
+        h('textarea', { class: 'form-input record-text', id: 'record-text', 'aria-label': 'Record text. You can edit it before you copy it', 'data-key': 'record-text', 'data-secret': 'Copy and Download leave them out while Remove secrets is on.', ...PRIVATE_FIELD, value: app.edited ? app.edited.text : record.text, oninput: e => editRecord(e.target.value) }),
+        h('ul', { class: 'warnings', id: 'record-edits', role: 'status' }, ...editNotices(record)),
         h('div', { class: 'button-row' }, bigButton('📋', 'Copy', copyRecord, { 'data-key': 'copy-record', class: 'btn-fancy btn-primary' }), bigButton('💾', 'Download', downloadRecord, { 'data-key': 'download-record' })),
-        h('p', { class: 'field-hint' }, 'Read it before you share it: finding secrets is best effort. Saved files are not encrypted, and clipboard history can keep what you copy.')
+        h('p', { class: 'field-hint' }, 'You can change the text above before you copy it. Read it before you share it: finding secrets is best effort. Saved files are not encrypted, and clipboard history can keep what you copy.')
     ];
 }
-function refreshRecord() {
-    if(app.view === 'record' && byId('record-text')) byId('record-text').value = buildRecord().text;
+// '' means the template that fits the outcome, also when the outcome changes later.
+function useTemplate(id) {
+    app.case.template = id === suggestedTemplate() ? '' : id;
+    app.dirty = true;
+    renderCaseBar();
+    renderView();
 }
+
+// The sections of this record: each can be switched off or get a note, for this case only.
+function sectionsPanel(template, record) {
+    const c = app.case, seen = new Set(), layer = c.escalate ? escalationLayer() : null;
+    const note = (key, name) => h('textarea', { class: 'form-input', rows: 2, 'aria-label': `Note on ${name}`, placeholder: 'Your note goes at the end of this section', 'data-key': `section-note:${key}`, maxlength: LIMITS.long, ...PRIVATE_FIELD, value: c.sections.get(key)?.note || '', oninput: e => { setSection(key, { note: e.target.value }); openNotes.add(key); renderCaseBar(); } });
+    const rows = [...(layer?.sections || []), ...template.sections].filter(s => { const key = sectionKey(s); return !seen.has(key) && seen.add(key); }).map(s => {
+        const key = sectionKey(s), name = sectionName(s), mine = c.sections.get(key), open = mine?.note || openNotes.has(key);
+        return h('li', {}, h('div', { class: 'section-head' },
+            h('label', { class: 'check-label' }, h('input', { type: 'checkbox', checked: !mine?.off, 'data-key': `section:${key}`, onchange: e => { const off = !e.target.checked; replaceEdits(() => { setSection(key, { off }); renderCaseBar(); renderView(); }); } }), h('span', {}, name, s.part && !record.filled.has(s.part) && h('span', { class: 'field-hint' }, ' nothing recorded'))),
+            !open && button('Add a note', () => { openNotes.add(key); renderView(); focusKey(byId('view'), `section-note:${key}`); }, { 'data-key': `add-note:${key}`, 'aria-label': `Add a note: ${name}` })),
+            open && note(key, name));
+    });
+    const lost = record.lostNotes.map(key => h('li', {}, h('div', { class: 'field-hint' }, `${noteName(key)}: this section is not in the template. The note stays in the case.`), note(key, noteName(key))));
+    const changed = [...c.sections.keys()].filter(key => seen.has(key)).length;
+    const details = h('details', { class: 'more sections-panel', open: sectionsOpen }, h('summary', { 'data-key': 'sections', onclick: () => { sectionsOpen = !details.open; } }, `Sections of this record${changed ? ` (${changed} changed)` : ''}`),
+        h('p', { class: 'field-hint' }, 'Switch a section off, or add a note to it. This changes this case, not the template.'), h('ul', { class: 'section-list' }, ...rows, ...lost));
+    return details;
+}
+const noteName = key => PARTS[key]?.title || 'A text section';
+
+function recordWarnings(record) {
+    const template = currentTemplate(), fits = templateOf(suggestedTemplate());
+    const lost = [...record.unplaced.filter(p => p !== 'gaps').map(p => PARTS[p].title), ...record.lostNotes.map(key => `your note on ${PARTS[key] ? `"${PARTS[key].title}"` : 'a text section'}`)];
+    return [
+        ...record.warnings.map(w => h('li', {}, w)),
+        lost.length > 0 && h('li', {}, `Not in this template: ${lost.join(', ')}. It stays in the case.`),
+        app.case.outcome && fits && template && fits.id !== template.id && h('li', {}, `The template "${fits.name}" fits this outcome. `, button('Use it', () => replaceEdits(() => useTemplate(fits.id)), { 'data-key': 'use-fitting' })),
+        !app.exports.redact && h('li', {}, 'Passwords, tokens, and keys are not removed from this export.'),
+        draftChanged() && h('li', {}, `Your changes to the template "${app.draft.name}" are not saved. `, button('Continue editing', () => setView('template'), { 'data-key': 'continue-template' }))
+    ].filter(Boolean);
+}
+// The text is the user's own once they change it. It stays until they agree to replace it.
+function editRecord(text) {
+    const built = buildRecord().text;
+    app.edited = text === built ? null : { text, base: app.edited ? app.edited.base : built, out: false };
+}
+function editNotices(record) {
+    if(!app.edited) return [];
+    const { text, base } = app.edited;
+    return [
+        h('li', {}, record.text === base ? 'You edited this text. The edits are not part of a saved case. ' : 'The case or the template changed after you edited this text. Your version is kept as it is. ',
+            button(record.text === base ? 'Undo my edits' : 'Write it again from the case', () => replaceEdits(renderView), { 'data-key': 'drop-edits' })),
+        exportDefang() && defangText(text) !== text && h('li', {}, 'An indicator in your version is not defanged. ', button('Defang it', () => { editRecord(defangText(text)); renderView(); byId('record-text').focus(); }, { 'data-key': 'defang-edits' }))
+    ].filter(Boolean);
+}
+// Runs next at once, or after a confirmation if it would replace text the user edited.
+function replaceEdits(next) {
+    if(!app.edited) return next();
+    renderView(); // shows the old choice again, in case the answer is no
+    showWarningModal('Replace the record text you edited?\n\nIt is written again from the case, and your edits are lost.', () => { app.edited = null; next(); });
+}
+function refreshRecord() {
+    if(app.view !== 'record' || !byId('record-text')) return;
+    const record = buildRecord();
+    if(!app.edited) byId('record-text').value = record.text;
+    // Only when they change, so they are not read out again with every key.
+    [['record-warnings', recordWarnings(record)], ['record-edits', editNotices(record)]].forEach(([id, items]) => {
+        const box = byId(id);
+        if(items.map(x => x.textContent).join('\n') !== [...box.children].map(x => x.textContent).join('\n')) keepFocus(box, () => box.replaceChildren(...items));
+    });
+}
+// The text that leaves the app. Secrets typed into an edited text are removed too, unless the user turned that off.
+function finalRecord() {
+    if(!app.edited) return { text: buildRecord().text, removed: 0 };
+    const { text, count } = app.exports.redact ? redactSecrets(app.edited.text) : { text: app.edited.text, count: 0 };
+    if(count) { app.edited.text = text; renderView(); }
+    return { text, removed: count };
+}
+const removedNote = n => n ? ` Secrets removed from your edits: ${n}.` : '';
 async function copyRecord() {
-    const copied = await writeClipboard(buildRecord().text);
-    showToast(copied ? 'Record copied!' : 'Copy failed', copied ? 'success' : 'error');
+    const { text, removed } = finalRecord();
+    const copied = await writeClipboard(text);
+    if(copied && app.edited) app.edited.out = true;
+    showToast(copied ? `Record copied!${removedNote(removed)}` : 'Copy failed', copied ? 'success' : 'error');
 }
 function downloadRecord() {
-    const markdown = exportFormat() === 'markdown';
-    downloadText(buildRecord().text, `totaltriage-record-${fileStamp()}.${markdown ? 'md' : 'txt'}`, markdown ? 'text/markdown' : 'text/plain');
-    showToast('Saved to your downloads. The file is not encrypted.', 'success');
+    const markdown = exportFormat() === 'markdown', { text, removed } = finalRecord();
+    downloadText(text, `totaltriage-record-${fileStamp()}.${markdown ? 'md' : 'txt'}`, markdown ? 'text/markdown' : 'text/plain');
+    if(app.edited) app.edited.out = true;
+    showToast(`Saved to your downloads. The file is not encrypted.${removedNote(removed)}`, 'success');
 }
 
 // === JS: Case Pane ===

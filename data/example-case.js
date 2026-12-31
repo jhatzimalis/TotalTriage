@@ -382,6 +382,7 @@ totaltriageData('example-case', {
     "confidence": "high",
     "tested": "yes",
     "template": "",
-    "escalate": false
+    "escalate": false,
+    "recordSections": []
   }
 });

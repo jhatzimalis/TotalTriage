@@ -18,6 +18,7 @@ function applySuite() {
     ACCENTS.forEach(x => mark(`accent-${x}`, x === accent));
     byId('set-defang').checked = on;
     byId('in-defang').checked = on;
+    if(app.view === 'template') renderView();
     if(!hasCase()) return;
     renderCasePane();
     if(['record', 'checklist'].includes(app.view)) renderView();
@@ -100,7 +101,8 @@ async function copyAsCustom(kind, id) {
     showToast(copied ? 'Copied. Edit it, then paste it in Settings and choose Add items.' : 'Copy failed', copied ? 'success' : 'error');
 }
 function removeCustom(kind, id) {
-    showWarningModal(`Remove the custom item ${id}?`, () => {
+    const replaces = app[KINDS[kind].store].get(id)?.item.replaces;
+    showWarningModal(`Remove the custom item ${id}?${replaces ? ' The built-in template is used again.' : ''}`, () => {
         applyImport({ [kind]: app[kind].filter(x => x.id !== id), ...(kind === 'customPlaybooks' && app.favorites.includes(id) && { favorites: app.favorites.filter(x => x !== id) }) }, true);
         renderCustomList();
     });
@@ -109,6 +111,7 @@ function renderCustomList() {
     const entries = Object.entries(KINDS).flatMap(([kind, { store, noun }]) => [...app[store].values()].filter(x => x.custom).map(x => ({ ...x, kind, noun })));
     byId('custom-list').replaceChildren(...(entries.length ? entries.map(({ item, source, kind, noun }) => h('li', {},
         h('span', { class: 'custom-name' }, h('b', {}, item.title || item.name), h('span', { class: 'text-muted' }, ` ${noun.toLowerCase()} · ${item.id} · ${source ? `data/${source}.js` : 'this browser'}`)),
+        ...(kind === 'customReportTemplates' ? [button('Edit', () => openTemplateEditor(item.id), { 'aria-label': `Edit ${item.id}` })] : []),
         ...(source ? [] : [
             button('Copy', () => copyAsCustom(kind, item.id), { 'aria-label': `Copy ${item.id}` }),
             button('Remove', () => removeCustom(kind, item.id), { 'aria-label': `Remove ${item.id}` })
@@ -119,9 +122,10 @@ function renderCustomList() {
 // --- Reset ---
 function confirmResetSite() {
     const tick = h('input', { type: 'checkbox', id: 'reset-suite' });
-    showWarningModal(`Reset TotalTriage? This deletes your custom items, favorites, and settings in this browser.${app.dirty ? ' The open case has changes that are not saved, and they will be lost.' : ''}`, () => {
+    showWarningModal(`Reset TotalTriage? This deletes your custom items, favorites, and settings in this browser.${hasUnsaved() ? ' The open case has changes that are not saved, and they will be lost.' : ''}${draftChanged() ? ' So will your changes to a report template.' : ''}`, () => {
         resetSite(tick.checked);
         app.dirty = false;
+        app.edited = app.draft = null;
         location.reload();
     }, h('label', { class: 'flex-gap', style: 'margin-top:14px;' }, tick, 'Also reset Suite settings (theme, accent, defang in every app)'));
 }

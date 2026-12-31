@@ -10,6 +10,8 @@ A manual walkthrough with no mouse. **(auto)** means the selftest covers it.
 - [ ] After Next, the focus is on the new question. (auto)
 - [ ] An urgent answer moves the focus to the urgent panel, and closing the panel gives it to the Urgent button.
 - [ ] Changing an answer, tick, or option keeps the focus on it. (auto)
+- [ ] In the template editor, Move up, Move down, Remove, and Add keep the focus in the list. (auto)
+- [ ] On the record, a section switch keeps the focus, and Add a note moves it to the note. (auto)
 - [ ] Settings, guide, notes, and the confirm window keep Tab inside, close with Esc, and give focus back. (auto)
 - [ ] Open lets you choose a file, and leaving with unsaved work asks.
 
@@ -17,6 +19,7 @@ A manual walkthrough with no mouse. **(auto)** means the selftest covers it.
 - [ ] Every control has a name. (auto)
 - [ ] A path step says whether it is answered, a gap, open, or not on the path.
 - [ ] Urgent signs, added entities, warnings, and toasts are read out.
+- [ ] Moving, adding, or removing a template section is read out with its new place.
 - [ ] The answer buttons say which one is pressed.
 
 ## Print

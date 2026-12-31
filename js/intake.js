@@ -130,7 +130,7 @@ function flagSecret(el, say = false) {
     const { count } = redactSecrets(el.value), next = el.nextElementSibling, old = next?.classList.contains('secret-note') ? next : null;
     if(!count) return old?.remove();
     if(old?.dataset.count === String(count)) return;
-    const note = h('div', { class: 'secret-note', 'data-count': count }, h('span', {}, `${count === 1 ? 'This may hold a password, token, or key.' : `This may hold ${count} passwords, tokens, or keys.`} The record leaves them out, but a saved case file keeps them.`),
+    const note = h('div', { class: 'secret-note', 'data-count': count }, h('span', {}, `${count === 1 ? 'This may hold a password, token, or key.' : `This may hold ${count} passwords, tokens, or keys.`} ${el.dataset.secret || 'The record leaves them out, but a saved case file keeps them.'}`),
         button('Remove from this text', () => {
             const text = redactSecrets(el.value).text;
             el.value = el.maxLength > 0 ? text.slice(0, el.maxLength) : text;

@@ -9,7 +9,8 @@ function makeCaseFile() {
         entities: [...c.entities.values()], timeline: c.timeline,
         actions: [...c.actions].map(([key, a]) => ({ playbook: key.slice(0, key.lastIndexOf('/')), id: key.slice(key.lastIndexOf('/') + 1), ...a })),
         ownActions: c.ownActions, signs: Object.fromEntries(c.signs),
-        outcome: c.outcome, confidence: c.confidence, tested: c.tested, template: c.template, escalate: c.escalate
+        outcome: c.outcome, confidence: c.confidence, tested: c.tested, template: c.template, escalate: c.escalate,
+        recordSections: [...c.sections].map(([key, s]) => ({ key, ...s }))
     } };
 }
 
@@ -89,6 +90,11 @@ function cleanCase(raw) {
     c.tested = pick(raw.tested, TESTED, 'check of the opposite');
     if(isTemplateId(raw.template)) { if(app.templates.has(raw.template) && !templateOf(raw.template).layer) c.template = raw.template; else skip('report template this copy does not have'); }
     c.escalate = raw.escalate === true;
+    list(raw.recordSections, 'record section').forEach(s => {
+        if(!isSectionKey(s.key) || c.sections.has(s.key)) return skip('record section');
+        const off = s.off === true, note = text(s.note, LIMITS.long, 'section note');
+        if(off || note) c.sections.set(s.key, { off, note });
+    });
 
     const playbook = playbookOf(c.playbook);
     if(playbook) c.step = typeof raw.step === 'string' && Object.hasOwn(playbook.steps, raw.step) ? raw.step : pathOfCase(c, playbook);
@@ -98,11 +104,7 @@ function cleanCase(raw) {
     return { case: c, notes };
 }
 // The first open step of a case that is not the open one yet.
-function pathOfCase(c, playbook) {
-    const open = app.case;
-    app.case = c;
-    try { return pathOf(playbook).open || playbook.start; } finally { app.case = open; }
-}
+const pathOfCase = (c, playbook) => withCase(c, () => pathOf(playbook).open || playbook.start);
 
 // A download. The name says nothing about the case.
 function downloadText(text, name, type) {
@@ -118,13 +120,21 @@ function saveCase() {
     downloadText(JSON.stringify(makeCaseFile(), null, 2), `totaltriage-case-${fileStamp()}.json`, 'application/json');
     app.dirty = false;
     renderCaseState();
-    showToast('Case saved to your downloads. The file is not encrypted.', 'success');
+    showToast(`Case saved to your downloads. The file is not encrypted.${app.edited ? ' Your edits to the record text are not in it: copy or download the record.' : ''}`, 'success');
 }
 
+// The choices for one export, and edits to its text, end with the case.
+function resetExports() {
+    app.exports = { format: '', defang: null, redact: true };
+    app.edited = null;
+    openNotes.clear();
+}
+// Edits to the record text count until they were copied or downloaded.
+const hasUnsaved = () => app.dirty || !!(app.edited && !app.edited.out);
 // Runs next at once, or after a confirmation if the open case has changes that are not saved.
 function whenSafe(message, next) {
-    if(!app.dirty) return next();
-    showWarningModal(`${message}\n\nChanges since the last save will be lost.`, next);
+    if(!hasUnsaved()) return next();
+    showWarningModal(`${message}\n\n${app.dirty ? 'Changes since the last save will be lost.' : 'Your edits to the record text will be lost.'}`, next);
 }
 function openCaseText(text) {
     let res;
@@ -132,7 +142,7 @@ function openCaseText(text) {
     app.case = res.case;
     app.intakeSkip.clear();
     app.dirty = false;
-    app.exports = { format: '', defang: null, redact: true };
+    resetExports();
     app.urgentOpen = activeSigns().length > 0;
     setView(res.case.playbook ? 'step' : 'start');
     if(res.notes.length) showNotice('Case opened, with notes', res.notes);
@@ -157,7 +167,7 @@ function startNewCase(playbook = '') {
     app.case = newCase();
     app.dirty = false;
     app.urgentOpen = false;
-    app.exports = { format: '', defang: null, redact: true };
+    resetExports();
     app.intakeSkip.clear();
     if(playbook) openPlaybook(playbook);
     app.dirty = false;

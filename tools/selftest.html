@@ -415,8 +415,107 @@ test('templates: the preview warns when gaps are left out', async () => {
     start(); say('unknown'); w.app.case.template = 'custom.t'; w.setView('record'); ok(all('.warnings li')[0].textContent.includes('leaves them out'), 'no warning');
 });
 test('templates: broken ones are refused with the place', () => {
-    const cases = [[{ sections: [] }, 'sections must'], [{ sections: [{ part: 'constructor' }] }, 'section 1: "constructor"'], [{ sections: [{ part: 'summary', text: 'x' }] }, 'either part or text'], [{ sections: [{ text: 'a\u202e' }] }, 'section 1 text contains'], [{ format: 'html' }, 'format must'], [{ layer: 'x' }, 'layer'], [{ id: 'A' }, 'id must']];
+    const cases = [[{ sections: [] }, 'sections must'], [{ sections: [{ part: 'constructor' }] }, 'section 1: "constructor"'], [{ sections: [{ part: 'summary', text: 'x' }] }, 'either part or text'], [{ sections: [{ text: 'a\u202e' }] }, 'section 1 text contains'], [{ format: 'html' }, 'format must'], [{ layer: 'x' }, 'layer'], [{ id: 'A' }, 'id must'], [{ replaces: 'constructor' }, 'replaces must'], [{ replaces: 'escalation' }, 'only with it'], [{ layer: 'escalation', replaces: 'tp-benign' }, 'only with it'], [{ id: 'tp-x', replaces: 'tp-benign' }, 'only for custom']];
     cases.forEach(([x, m]) => { const got = why(template(x), 'cleanReportTemplate'); ok(got.includes(m), J(x) + got); });
+});
+
+// --- Template editor, and changes to one record ---
+const own = (id = 'custom.t') => get(`app.customReportTemplates.find(t => t.id === '${id}')`);
+const outline = () => get('app.draft.sections.map(s => s.part || s.text)');
+const preview = () => $('template-preview').value;
+const recordText = () => $('record-text').value;
+const edit = async (id, extra = {}, more = {}) => { await load({ totaltriage_custom_report_templates: [template(extra)], ...more }); w.openTemplateEditor(id || 'custom.t'); };
+const uid = i => get(`app.draft.sections[${i}].uid`);
+const saveIt = () => { key('save-template').click(); eq(all('#template-errors li').map(x => x.textContent), []); };
+test('editor: add, remove, reorder, and rename sections, with the preview following and the focus kept', async () => {
+    await edit(); eq(w.document.activeElement.id, 'view-title'); ok(preview().startsWith('## Summary\n') && preview().includes('Meridian') === false, 'example preview');
+    pickIn(key('add-choice'), 'part:findings'); key('add-section').click(); eq(outline(), ['summary', 'gaps', 'findings']); eq(w.document.activeElement, key('title:' + uid(2))); ok(preview().includes('## Findings\n'), 'preview');
+    type(key('title:' + uid(2)), 'What I saw'); ok(preview().includes('## What I saw\n') && !preview().includes('## Findings'), 'rename'); eq(w.document.activeElement.dataset.key, 'title:' + uid(2));
+    const f = uid(2); key('up:' + f).focus(); key('up:' + f).click(); eq([outline(), w.document.activeElement.dataset.key], [['summary', 'findings', 'gaps'], 'up:' + f]); ok(preview().indexOf('## What I saw') < preview().indexOf('## Gaps'), 'order'); ok($('announce').textContent.includes('What I saw: now 2 of 3'), $('announce').textContent);
+    key('up:' + f).click(); eq([outline()[0], key('up:' + f).disabled, w.document.activeElement.dataset.key], ['findings', true, 'down:' + f], 'at the top:');
+    const g = uid(2); key('remove-section:' + g).click(); eq([outline(), w.document.activeElement.dataset.key], [['findings', 'summary'], 'remove-section:' + uid(1)]); ok(all('#template-warnings li').some(x => x.textContent.includes('leaves them out')), 'no gaps warning');
+    ok(![...key('add-choice').options].some(o => o.value === 'part:findings' || o.value.startsWith('part:escalation')), 'offers a part twice, or one of the escalation'); eq(stored('custom_report_templates')[0].sections.length, 2, 'stored too early:');
+    saveIt(); eq(own().sections, [{ part: 'findings', title: 'What I saw' }, { part: 'summary', title: 'Summary' }]); eq(stored('custom_report_templates'), get('app.customReportTemplates')); eq($('template-state').textContent, 'Saved.');
+});
+test('editor: name, format, empty sections, and use are saved, and Discard goes back', async () => {
+    await edit(); type(key('template-name'), 'Ours'); pickIn(key('template-format'), 'text'); ok(preview().startsWith('Summary\n-------'), 'format'); pickIn(key('template-use'), 'tp-benign'); key('template-empty').click(); saveIt();
+    eq([own().name, own().format, own().showEmpty, own().replaces], ['Ours', 'text', true, 'tp-benign']); type(key('template-name'), 'X'); eq([$('template-state').textContent, key('discard-template').disabled], ['Not saved yet.', false]); key('discard-template').click(); confirmIt(); eq([key('template-name').value, key('discard-template').disabled], ['Ours', true]);
+});
+test('editor: text sections, preset text, placeholders, and what cannot be saved', async () => {
+    await edit(); pickIn(key('add-choice'), 'text:closing'); key('add-section').click(); const u = uid(2); eq(w.document.activeElement, key('text:' + u)); ok(/Closed as True positive, malicious on \d{4}-/.test(preview()), preview());
+    key('text:' + u).setSelectionRange(0, 0); pickIn(key('placeholder:' + u), 'users'); key('insert:' + u).click(); ok(key('text:' + u).value.startsWith('{{users}}Closed'), 'insert'); eq(w.document.activeElement, key('text:' + u));
+    type(key('text:' + u), 'A {{nope}} B'); ok(preview().includes('A {{nope}} B') && $('template-warnings').textContent.includes('Unknown placeholder in the template: {{nope}}'), $('template-warnings').textContent);
+    type(key('text:' + u), ''); key('save-template').click(); ok($('template-errors').textContent.includes('section 3 text'), $('template-errors').textContent); eq(own().sections.length, 2); type(key('text:' + u), 'a\u202e'); key('save-template').click(); ok($('template-errors').textContent.includes('bidirectional'), 'bad character');
+    type(key('text:' + u), 'a\tb'); type(key('template-name'), ''); key('save-template').click(); ok($('template-errors').textContent.includes('name is missing'), 'name'); type(key('template-name'), 'N'); saveIt(); eq(own().sections[2], { text: 'a    b' });
+});
+test('editor: every preset text is valid and uses known placeholders', () => { Object.entries(get('STATEMENTS')).forEach(([id, s]) => { if (id !== 'own') { eq(why(template({ sections: [{ text: s.text }] }), 'cleanReportTemplate'), ''); eq([...s.text.matchAll(/\{\{(\w+)\}\}/g)].map(m => m[1]).filter(p => !get('Object.keys(PLACEHOLDERS)').includes(p)), []); } }); });
+test('editor: a changed built-in template becomes the user\'s own, is used for the outcome, and Reset brings the built-in one back', () => {
+    alert(); w.setOutcome('benign'); w.setView('record'); const before = recordText(); key('edit-template').click(); eq([w.app.view, key('template-use').value, get('app.draft.id')], ['template', 'tp-benign', '']); eq(get('draftChanged()'), false);
+    type(key('title:' + uid(0)), 'In short'); saveIt(); eq(own('custom.true-positive-benign').replaces, 'tp-benign'); eq(w.app.templates.get('tp-benign').item.sections[0].title, 'Summary', 'the built-in one changed:');
+    key('leave-template').click(); eq([key('template').value, w.app.case.template], ['custom.true-positive-benign', '']); ok(recordText().startsWith('## In short\n'), recordText()); w.setOutcome('malicious'); w.renderAll(); eq(key('template').value, 'tp-malicious');
+    w.setOutcome('benign'); w.renderAll(); key('edit-template').click(); eq(key('delete-template').textContent, 'Reset to built-in'); key('delete-template').click(); confirmIt(); eq([get('app.customReportTemplates'), get('app.draft.source')], [[], 'tp-benign']); key('leave-template').click(); eq(recordText(), before);
+});
+test('editor: New, Duplicate, Delete, free IDs, and only one template for each use', async () => {
+    await edit('tp-benign'); saveIt(); eq(own('custom.true-positive-benign').replaces, 'tp-benign'); key('duplicate-template').click(); eq(key('template-use').value, ''); type(key('template-name'), 'True positive, benign'); pickIn(key('template-use'), 'tp-benign'); saveIt();
+    eq([own('custom.true-positive-benign').replaces, own('custom.true-positive-benign-2').replaces], [undefined, 'tp-benign']); key('new-template').click(); type(key('template-name'), '報告'); saveIt(); ok(own('custom.template'), 'no ID for a name in another script');
+    eq(key('delete-template').textContent, 'Delete'); key('delete-template').click(); ok(isOpen('warning-modal'), 'did not ask'); confirmIt(); eq(own('custom.template') ?? null, null); eq(get('app.customReportTemplates.length'), 3); ok(!w.document.querySelector('#view').textContent.includes('undefined'), 'view');
+});
+test('editor: a draft survives other pages, is announced on the record, and is never lost without asking', async () => {
+    await edit(); key('leave-template').click(); start(); w.openTemplateEditor('custom.t'); type(key('template-name'), 'Draft'); w.setView('record'); ok($('record-warnings').textContent.includes('"Draft" are not saved'), 'not said'); key('continue-template').click(); eq(key('template-name').value, 'Draft');
+    pickIn(key('pick-template'), 'tp-benign'); ok(isOpen('warning-modal'), 'did not ask'); press('Escape'); eq([key('pick-template').value, key('template-name').value], ['custom.t', 'Draft']); const e = new w.Event('beforeunload', { cancelable: true }); w.dispatchEvent(e); ok(e.defaultPrevented, 'leaving does not ask');
+    key('new-template').click(); confirmIt(); eq(key('template-name').value, 'My template');
+});
+test('editor: a template from a data file stays, and the user\'s own version wins', async () => {
+    withFiles({ defaults: { customReportTemplates: [template({ replaces: 'tp-benign' })] } }); w.setOutcome('benign'); eq(w.eval('suggestedTemplate()'), 'custom.t'); w.openTemplateEditor('custom.t'); type(key('template-name'), 'Changed'); saveIt(); eq(get('app.customReportTemplates.map(t => t.id)'), ['custom.changed']); eq([w.eval('suggestedTemplate()'), w.app.templates.get('custom.t').item.name], ['custom.changed', 'Mine']);
+});
+test('editor: opened from Settings, it closes the window, and a removed template leaves no trace', async () => {
+    await load({ totaltriage_custom_report_templates: [template()] }); w.openSettings(); all('#custom-list button').find(b => b.getAttribute('aria-label') === 'Edit custom.t').click(); eq([isOpen('settings-modal'), w.app.view, w.document.activeElement.id], [false, 'template', 'view-title']);
+    w.openSettings(); w.removeCustom('customReportTemplates', 'custom.t'); confirmIt(); press('Escape'); ok(key('pick-template').value && !w.app.templates.has('custom.t'), 'view');
+});
+test('escalation: any outcome gives the Owner\'s structure, and a user can reshape it and keep it through a backup and restore', async () => {
+    alert(); say('known', 'Event 77'); w.setField('escalationNeed', 'Isolate the server');
+    const heads = t => [...t.matchAll(/^## (.+)$/gm)].map(m => m[1]);
+    OUTCOME_IDS.forEach(o => { w.setOutcome(o); w.app.case.escalate = true; eq(heads(record()).slice(0, 3), ['Escalation summary', 'Actionable intelligence', 'Summary'], o); });
+    w.setView('record'); key('edit-escalation').click(); eq([key('template-use').value, all('[data-key="template-format"]').length], ['escalation', 0]); type(key('title:' + uid(0)), 'For the incident lead'); key('down:' + uid(0)).click(); pickIn(key('add-choice'), 'text:ask'); key('add-section').click(); ok(heads(preview()).slice(0, 3).join() === 'Actionable intelligence,For the incident lead,Please reply', heads(preview()).join()); saveIt();
+    key('leave-template').click(); const text = recordText(); eq(heads(text).slice(0, 4), ['Actionable intelligence', 'For the incident lead', 'Please reply', 'Summary']); key('escalate-case').click(); ok(text.endsWith(recordText()), 'the notes changed');
+    const saved = caseText(); w.openSettings(); await w.generateBackup(); const backup = w.clip.text; ok(!backup.includes('Isolate the server') && !backup.includes('Event 77'), 'case data in the backup'); await load(); importText(backup); eq(errors(), []); press('Escape'); w.openCaseText(saved); w.app.case.escalate = true; eq(record(), text);
+    await load(); importText(backup, 'addItems'); eq(errors(), []); press('Escape'); w.openCaseText(saved); w.app.case.escalate = true; eq(record(), text, 'Add items:');
+});
+test('record: a section can be switched off or get a note, for this case only, and both follow into other templates', () => {
+    alert(); say('known', 'Event 77'); w.setOutcome('benign'); w.setView('record'); key('sections').click(); const templates = J(get('[...app.templates.values()]')), off = recordText();
+    key('section:findings').focus(); key('section:findings').click(); ok(!recordText().includes('## Findings') && !recordText().includes('Event 77'), 'still there'); eq(w.document.activeElement.dataset.key, 'section:findings'); key('add-note:alert').click(); eq(w.document.activeElement.dataset.key, 'section-note:alert'); type(w.document.activeElement, 'Asked the vendor');
+    ok(section(recordText(), 'Alert details').endsWith('Asked the vendor'), recordText()); key('add-note:authorization').click(); type(w.document.activeElement, 'Reason pending'); ok(section(recordText(), 'Business reason') === 'Reason pending', 'a note alone shows its section'); eq(J(get('[...app.templates.values()]')), templates, 'the template changed:');
+    w.setOutcome('false-positive'); w.renderAll(); ok(!recordText().includes('Event 77') && recordText().includes('Asked the vendor') && !recordText().includes('Reason pending'), 'did not follow'); ok($('record-warnings').textContent.includes('your note on "Business reason"') && key('section-note:authorization').value === 'Reason pending', 'the note is not listed');
+    w.setOutcome('benign'); w.renderAll(); ok(recordText().includes('Reason pending'), 'came back'); key('section:findings').click(); ['alert', 'authorization'].forEach(k => type(key('section-note:' + k), '')); eq(recordText(), off); eq(w.app.case.sections.size, 0);
+});
+test('record: gaps that are switched off for a case give a warning too', () => { start(); say('unknown'); w.setView('record'); key('section:gaps').click(); ok($('record-warnings').textContent.includes('switched off'), $('record-warnings').textContent); });
+test('record: switches on the user\'s own text follow its wording, not its place, and a change in the editor takes them along', async () => {
+    const sections = [{ text: 'First' }, { part: 'summary' }, { text: 'Second' }]; await load({ totaltriage_custom_report_templates: [template({ sections }), template({ id: 'custom.u', name: 'Other', sections: [{ text: 'Second' }, { text: 'Third' }] })] }); start(); w.app.case.template = 'custom.t'; w.setView('record');
+    const k = get("sectionKey({ text: 'Second' })"); key('section:' + k).click(); ok(!recordText().includes('Second') && recordText().includes('First'), recordText()); pickIn(key('template'), 'custom.u'); eq(recordText(), 'Third\n'); pickIn(key('template'), 'custom.t'); ok(!caseText().includes('Second'), 'template text in the case file');
+    key('edit-template').click(); type(key('text:' + uid(2)), 'Second, longer'); saveIt(); key('leave-template').click(); ok(!recordText().includes('Second'), 'came back on');
+});
+test('record: edited text stays until the user agrees to replace it', async () => {
+    alert(); w.setView('record'); const built = recordText(); $('record-text').focus(); type($('record-text'), built + 'Mine'); eq(w.document.activeElement.id, 'record-text'); ok($('record-edits').textContent.includes('You edited this text'), 'not said'); w.setView('conclude'); w.setView('record'); ok(recordText().endsWith('Mine'), 'lost');
+    const asks = [() => pickIn(key('template'), 'tp-benign'), () => pickIn(key('format'), 'text'), () => key('export-defang').click(), () => key('export-redact').click(), () => key('escalate-case').click(), () => key('section:alert').click(), () => key('drop-edits').click()]; const state = () => J([get('app.exports'), w.app.case.template, w.app.case.escalate, w.app.case.sections.size, recordText(), key('template').value, key('format').value, key('export-defang').checked, key('section:alert').checked]); const before = state();
+    asks.forEach((ask, i) => { ask(); ok(isOpen('warning-modal'), 'did not ask: ' + i); press('Escape'); eq(state(), before, 'changed: ' + i); });
+    w.setOutcome('benign'); w.renderAll(); ok(recordText().endsWith('Mine') && $('record-edits').textContent.includes('changed after you edited'), 'stale'); key('drop-edits').click(); confirmIt(); ok(!recordText().includes('Mine') && w.app.edited === null && recordText().includes('True positive, benign'), 'not written again'); type($('record-text'), 'x'); w.setOutcome('benign'); type($('record-text'), w.buildRecord().text); eq(w.app.edited, null, 'typed back:');
+});
+test('record: secrets typed into the text are removed on Copy and Download, an indicator is pointed out, and the edits are not in a case file', async () => {
+    alert(); w.setView('record'); type($('record-text'), 'My text 192.0.2.99 password=Hunter2xx'); ok($('record-edits').textContent.includes('not defanged'), 'defang'); ok(all('#view .secret-note').length === 1, 'no flag'); key('defang-edits').click(); ok(recordText().includes('192[.]0[.]2[.]99'), recordText()); await w.copyRecord(); ok(!w.clip.text.includes('Hunter2xx') && w.clip.text === recordText(), w.clip.text); ok(toasts().at(-1).includes('Secrets removed from your edits: 1'), toasts().join());
+    type($('record-text'), 'token=Hunter2xx'); let blob; w.URL.createObjectURL = b => { blob = b; return 'blob:x'; }; w.HTMLAnchorElement.prototype.click = () => {}; w.downloadRecord(); eq(await blob.text(), 'token=[REMOVED]'); ok(!caseText().includes('My text') && !caseText().includes('REMOVED'), 'in the case file');
+    w.saveCase(); ok(toasts().at(-1).includes('edits to the record text are not in it'), toasts().at(-1)); $('new-case').click(); eq(isOpen('warning-modal'), false, 'copied text asks:'); start(); w.setView('record'); w.app.dirty = false; type($('record-text'), 'x'); $('new-case').click(); ok(isOpen('warning-modal'), 'did not ask'); confirmIt(); eq(w.app.edited, null);
+});
+test('templates: hostile text in a template and in values stays inert, in both formats, with secrets and defang, under every template', async () => {
+    for (const v of HOSTILE) { const t = { sections: [{ title: v.replace(/\n/g, ' ').slice(0, 100), text: `${v} {{alertTitle}} {{nope}}` }, { part: 'summary', title: v.replace(/\n/g, ' ').slice(0, 100) }], name: v.replace(/\n/g, ' ') }; importText({ customReportTemplates: [template(t)] }); eq(errors(), [], J(v)); w.closeDialog('settings-modal'); hostileCase(v); w.app.case.escalate = false; w.app.case.template = 'custom.t'; run("setSection('summary', { note: field('notes') });");
+        const md = record(); const rest = outsideCode(md); [/!?\[[^\]\n]*\]\(/, /<[a-z\/!?]/i, /https?:\/\/|www\.|ftp:|\w@\w/i, /\|/, /&#?\w+;/, /`/].forEach(rx => ok(!rx.test(rest), `${rx} ${md}`)); eq(rest.split('\n').filter(l => /^\s*#/.test(l)).length, 2, 'headings: ' + md); w.setView('record'); w.setView('template'); eq(all('#view img, #view script, #view b b').length, 0); ok(!/[\u202e]/.test(record('text')), 'text'); }
+    ok(!window.hacked, 'ran');
+});
+test('templates: secrets and defang apply under every template, the escalation, and a template\'s own text', async () => {
+    await load({ totaltriage_custom_report_templates: [template({ sections: [{ text: 'See 192.0.2.7 password=Hunter2xx password: {{alertTitle}} {{indicators}}' }, { part: 'notes' }] })] }); start(); w.setField('alertTitle', 'Hunter2xx'); w.setField('notes', 'token=Hunter2xx at 192.0.2.44'); w.setField('rawEvent', 'pwd=Hunter2xx 192.0.2.44'); w.addEntities('192.0.2.44', 'detect'); w.setField('escalationNeed', 'secret=Hunter2xx 192.0.2.44'); run("setSection('notes', { note: 'api_key=Hunter2xx 192.0.2.44' });");
+    get('[...app.templates.values()].filter(t => !t.item.layer).map(t => t.item.id)').forEach(id => ['markdown', 'text'].forEach(f => { w.app.case.escalate = id !== 'custom.t'; w.app.case.template = id; const t = record(f); ok(!/=Hunter2xx/.test(t) && !/password: Hunter2xx/.test(t) && t.includes('REMOVED'), id + t); ok(!t.includes('192.0.2.'), id + ' defang ' + t); ok(record(f, { defang: false }).includes('192.0.2.44'), 'real values'); record(f, { defang: null }); }));
+});
+test('templates: running the export rules over a finished record changes nothing', async () => {
+    w.openExample(); OUTCOME_IDS.forEach(o => { w.setOutcome(o); w.app.case.escalate = o !== 'benign'; ['markdown', 'text'].forEach(f => { const t = record(f); eq(w.redactSecrets(t).count, 0, o); eq(w.defangText(t), t, o); }); }); w.setView('record'); eq(all('#view .secret-note, #record-edits li').length, 0);
 });
 
 test('record: a step about method is a finding only when evidence was written, and its gap always shows', () => {
@@ -571,6 +670,13 @@ test('example: opens through the same checks, is invented, complete, and unchang
     eq([w.app.case.outcome, w.app.case.confidence, get('pathOf(currentPlaybook()).end')], ['malicious', 'high', { kind: 'outcome', id: 'malicious' }]); eq(get('caseGaps().map(g => [g.kind, g.label])'), [['gap', 'Background and app sign-ins']], 'only the honest gap:');
     w.app.playbooks.get(S).item.steps && get("pathOf(currentPlaybook()).steps").forEach(id => { key('step:' + id).click(); ok(all('.lead')[0].textContent.length > 40, id + ': no reason shown'); }); w.setView('record'); ok($('record-text').value.includes('login[.]example[.]net') && !/undefined|null|NaN/.test($('record-text').value), 'record');
 });
+// ?templates=markdown or text prints the example's record with each built-in template, and then escalated.
+async function printTemplates(format) {
+    await load(); w.openExample();
+    const show = id => { w.app.case.template = id; return `===== ${id}${w.app.case.escalate ? ', escalated' : ''} =====\n\n${record(format)}`; };
+    const res = get('[...app.templates.values()].filter(t => !t.item.layer).map(t => t.item.id)').map(show);
+    w.app.case.escalate = true; return [...res, show('tp-malicious')].join('\n');
+}
 // ?example=1 prints the example as questions and answers, and then its record.
 async function printExample() {
     await load(); w.openExample(); const pb = w.app.playbooks.get(S).item;
@@ -641,11 +747,11 @@ function start_() { w.startNewCase(G); }
 
 // --- Case file ---
 const caseText = () => J(w.makeCaseFile());
-const fullCase = () => { alert(); WALKS.inconclusive(); w.addEntities('http://evil.com/a?x=1 192.0.2.44', 'detect'); w.addEntities('CORP\\j.doe', 'user'); w.addEntities('WS-042', 'host'); run("app.case.timeline.push({ at: '2026-12-30T09:15', text: 'Line 1\\nLine 2', recorded: now() }); app.case.ownActions.push({ text: 'Called Sam', status: 'done', at: now() }); setSign('sensitive', true); setAction('generic.alert/block', 'todo'); app.case.escalate = true; app.case.template = 'tp-benign';"); };
+const fullCase = () => { alert(); WALKS.inconclusive(); w.addEntities('http://evil.com/a?x=1 192.0.2.44', 'detect'); w.addEntities('CORP\\j.doe', 'user'); w.addEntities('WS-042', 'host'); run("app.case.timeline.push({ at: '2026-12-30T09:15', text: 'Line 1\\nLine 2', recorded: now() }); app.case.ownActions.push({ text: 'Called Sam', status: 'done', at: now() }); setSign('sensitive', true); setAction('generic.alert/block', 'todo'); app.case.escalate = true; app.case.template = 'tp-benign'; setSection('findings', { note: 'My section note' }); setSection('alert', { off: true });"); };
 test('case file: saving and opening gives the same case and the same record', () => {
     fullCase(); const text = caseText(), before = record(); w.startNewCase(); eq(w.app.view, 'start');
     w.openCaseText(text); eq(isOpen('notice-modal'), false); eq(caseText(), text); eq(record(), before); eq([w.app.view, w.app.dirty], ['step', false]);
-    ok(text.includes('http://evil.com/a?x=1'), 'real values'); ok(!/"title"|"steps"|"why"|"suite"|"sections"/.test(text), 'holds a playbook, template, or setting');
+    ok(text.includes('My section note') && text.includes('"off":true'), 'switches and notes'); ok(text.includes('http://evil.com/a?x=1'), 'real values'); ok(!/"title"|"steps"|"why"|"suite"|"sections"/.test(text), 'holds a playbook, template, or setting');
 });
 test('case file: Save makes a download with a neutral name and says it is not encrypted', async () => {
     fullCase(); let got; w.HTMLAnchorElement.prototype.click = function () { got = [this.download, this.href]; }; $('save-case').click();
@@ -668,10 +774,10 @@ test('case file: hostile content is dropped piece by piece, and said', () => {
     c.answers = [{ playbook: G, step: 'trigger', answer: 'known', basis: 'constructor', evidence: 'E', covered: 'yes', at: 'x', extra: 1 }, { playbook: G, step: 'trigger', answer: 'unknown' }, { playbook: G, step: '__proto__', answer: 'x' }, { playbook: G, step: 'ongoing', answer: 'toString' }, { playbook: '<img>', step: 'a', answer: 'b' }, null, 5];
     c.fields = { alertTitle: 'T', constructor: 'x', alertTime: 'yesterday', logic: 'x'.repeat(20001), notes: { a: 1 } };
     c.entities = [{ type: 'ip', value: '1.1.1.1', verdict: 'constructor', role: '__proto__' }, { type: 'ip', value: '1.1.1.1, 2.2.2.2' }, { type: 'constructor', value: 'x' }, { type: 'user', value: 'a\nb' }, { type: 'host', value: '"><img src=x>' }];
-    c.timeline = [{ at: '2026-01-01T00:00', text: 'ok' }, { at: '2026-99-99T00:00', text: 'bad' }, { at: 5 }]; c.actions = [{ playbook: G, id: 'block', status: 'done' }, { playbook: G, id: 'nope', status: 'done' }, { playbook: G, id: 'block', status: 'constructor' }]; c.ownActions = [{ text: 'x', status: 'na' }]; c.signs = { active: true, constructor: true, sensitive: 'yes' };
+    c.timeline = [{ at: '2026-01-01T00:00', text: 'ok' }, { at: '2026-99-99T00:00', text: 'bad' }, { at: 5 }]; c.actions = [{ playbook: G, id: 'block', status: 'done' }, { playbook: G, id: 'nope', status: 'done' }, { playbook: G, id: 'block', status: 'constructor' }]; c.ownActions = [{ text: 'x', status: 'na' }]; c.signs = { active: true, constructor: true, sensitive: 'yes' }; c.recordSections = [{ key: 'gaps', off: 'yes', note: 'n' }, { key: 'gaps', off: true }, { key: '__proto__', note: 'x' }, { key: 'constructor', off: true }, { key: 'text-<b>', off: true }, { key: 'alert', note: { a: 1 } }]; c.edited = { text: '![x](http://evil.example/a)' }; c.reportTemplates = [{ id: 'custom.x' }];
     w.openCaseText(J({ app: 'totaltriage', schemaVersion: 1, case: c })); const k = w.app.case;
     eq([k.answers.size, k.answers.get('generic.alert/trigger')?.basis, k.answers.get('generic.alert/trigger')?.covered, k.step, k.trail.length], [1, 'seen', false, 'ongoing', 1]);
-    eq([[...k.fields.keys()], k.entities.size, [...k.entities.values()][0].verdict, k.timeline.length, k.actions.size, k.ownActions.length, [...k.signs.keys()], k.outcome, k.confidence, k.template, k.escalate], [['alertTitle'], 1, 'Untriaged', 1, 1, 0, ['active'], '', '', '', false]);
+    eq([[...k.fields.keys()], k.entities.size, [...k.entities.values()][0].verdict, k.timeline.length, k.actions.size, k.ownActions.length, [...k.signs.keys()], k.outcome, k.confidence, k.template, k.escalate], [['alertTitle'], 1, 'Untriaged', 1, 1, 0, ['active'], '', '', '', false]); eq([[...k.sections], w.app.edited, w.app.templates.has('custom.x')], [[['gaps', { off: false, note: 'n' }]], null, false]);
     ok(isOpen('notice-modal') && all('#notice-modal-body li').length > 6, 'not said'); eq([({}).polluted, get('app.suite.theme'), w.app.playbooks.size], [undefined, 'dark', BUILT_IN.length]);
 });
 test('case file: a custom playbook that is missing keeps the answers, says which one, and works again after restore', async () => {
@@ -767,7 +873,7 @@ const withFiles = files => run(`Object.assign(dataFiles, ${J(files)}); loadState
 test('data: a whole backup pasted into data/defaults.js works, for every user, without being stored', async () => {
     await load(SAVED); const backup = get('makeBackup()'); await load(); withFiles({ defaults: backup });
     eq([w.app.playbooks.get('custom.one').source, w.app.templates.has('custom.t'), get('app.favorites'), get('app.settings.teach'), get('app.suite.theme'), customIds()], ['defaults', true, [G], false, 'light', []]); eq(Object.keys(localStorage).filter(k => KEYS.slice(0, 5).includes(k)), []);
-    w.openSettings(); ok($('custom-list').textContent.includes('data/defaults.js') && !$('custom-list').querySelector('button'), 'source');
+    w.openSettings(); ok($('custom-list').textContent.includes('data/defaults.js'), 'source'); eq(all('#custom-list button').map(b => b.textContent), ['Edit'], 'a data file item can only be edited as a copy:');
 });
 test('data: a custom playbook moves between a backup and data/ unchanged, and the data file wins', async () => {
     await load(SAVED); const mine = get('app.customPlaybooks[0]'); await load({ totaltriage_custom_playbooks: [mine] }); withFiles({ defaults: { customPlaybooks: [mine] } }); eq(toasts(), []); eq(copy(w.app.playbooks.get('custom.one').item), mine);
@@ -794,9 +900,11 @@ const LONG = 'a-very-long-name-without-any-place-to-break-it-'.repeat(3);
 async function busy(width, height) {
     await load({ totaltriage_custom_playbooks: [small()], totaltriage_custom_report_templates: [template()] }, width, height);
     alert(); fill({ logic: LONG }); w.addEntities(LONG + '.example.com 192.0.2.4', 'detect'); w.addEntities('j.doe', 'user'); run(`app.case.timeline.push({ at: '2026-12-30T09:15', text: '${LONG}', recorded: now() }); app.case.ownActions.push({ text: 'Rebuild ${LONG}', status: 'todo', at: now() });`);
-    say('known', LONG); say('active', LONG); w.setOutcome('malicious'); w.app.case.escalate = true; w.renderAll();
+    say('known', LONG); say('active', LONG); w.setOutcome('malicious'); w.app.case.escalate = true;
+    // Every part of the record page and of the editor: open sections, a note, edited text, and a text section.
+    run(`sectionsOpen = true; setSection('findings', { note: '${LONG}' }); setSection('gaps', { off: true }); setSection('tuning', { note: 'No place' }); app.draft = makeDraft('escalation'); app.draft.sections.push(draftSection({ text: '${LONG} {{nope}}' })); app.draft.name = '${LONG.slice(0, 100)}';`); w.setView('record'); type($('record-text'), 'My version 192.0.2.4'); w.renderAll();
 }
-const VIEWS = ['intake', 'step', 'checklist', 'conclude', 'record', 'start'];
+const VIEWS = ['intake', 'step', 'checklist', 'conclude', 'record', 'template', 'start'];
 const DIALOGS = { 'settings-modal': () => w.openSettings(), 'warning-modal': () => { w.openSettings(); w.confirmResetSite(); }, 'guide-modal': () => w.openDialog('guide-modal'), 'notice-modal': () => w.showNotice('Title', ['One']) };
 test('a11y: every control is native and named, and IDs are unique', async () => {
     await busy(); w.openSettings();
@@ -889,6 +997,7 @@ Object.entries(COLOR_STATES).forEach(([name, open]) => test(`contrast: text is a
     try {
         const query = new URLSearchParams(location.search);
         if (query.has('records')) { out.textContent = await printRecords(query.get('records') === 'text' ? 'text' : 'markdown', query.get('escalate') === '1'); return; }
+        if (query.has('templates')) { out.textContent = await printTemplates(query.get('templates') === 'text' ? 'text' : 'markdown'); return; }
         if (query.has('example')) { out.textContent = await printExample(); return; }
         const failures = [];
         const part = new URLSearchParams(location.search).get('part'), [index, parts] = (part || '1/1').split('/').map(Number);

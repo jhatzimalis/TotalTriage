@@ -240,6 +240,8 @@ function cleanPlaybook(raw) {
     return res;
 }
 
+// The built-in templates a custom one can take the place of.
+const REPLACEABLE = [...Object.values(OUTCOMES).map(o => o.template), 'escalation'];
 // A report template: an ordered list of sections, each a part of the record or the user's own text.
 function cleanReportTemplate(raw) {
     const name = isObject(raw) && typeof raw.id === 'string' ? shown(raw.id) : '(no id)';
@@ -248,6 +250,12 @@ function cleanReportTemplate(raw) {
     if(!isTemplateId(raw.id)) fail('id must be custom. followed by lowercase letters, digits, dots, and hyphens (64 at most)');
     const res = { id: raw.id, name: cleanText(raw.name, LIMITS.short, fail, 'name', true) };
     if(raw.layer !== undefined) { if(raw.layer !== 'escalation') fail('layer can only be "escalation"'); res.layer = raw.layer; }
+    if(raw.replaces !== undefined) {
+        if(!isCustomId(raw.id)) fail('replaces is only for custom templates');
+        if(!REPLACEABLE.includes(raw.replaces)) fail(`replaces must be one of ${REPLACEABLE.join(', ')}`);
+        if((raw.replaces === 'escalation') !== (res.layer === 'escalation')) fail('replaces "escalation" goes with layer "escalation", and only with it');
+        res.replaces = raw.replaces;
+    }
     res.format = raw.format === undefined ? 'markdown' : raw.format;
     if(!['markdown', 'text'].includes(res.format)) fail('format must be markdown or text');
     if(raw.showEmpty === true) res.showEmpty = true;

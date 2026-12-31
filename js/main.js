@@ -29,7 +29,7 @@ function setupListeners() {
     document.addEventListener('keydown', handleGlobalKey);
     window.addEventListener('hashchange', applyDeepLink);
     // The case is only in memory.
-    window.addEventListener('beforeunload', e => { if(app.dirty) { e.preventDefault(); e.returnValue = ''; } });
+    window.addEventListener('beforeunload', e => { if(hasUnsaved() || draftChanged()) { e.preventDefault(); e.returnValue = ''; } });
     // A shared setting changed in another tab or app.
     window.addEventListener('storage', e => {
         if(e.key !== SUITE_KEY && e.key !== null) return;

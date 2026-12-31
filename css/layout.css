@@ -124,6 +124,38 @@ textarea.form-input { resize: vertical; min-height: 44px; line-height: 1.45; }
 .warnings li { margin-top: 6px; padding: 6px 10px; border: 1px solid var(--warning); border-left-width: 4px; border-radius: var(--radius); }
 .record-text { height: 480px; padding: 12px !important; font-size: 0.8rem !important; white-space: pre-wrap; }
 
+.sections-panel { margin-bottom: 12px; }
+.sections-panel > .field-hint { margin: 6px 0; }
+.view .section-list { list-style: none; padding: 0; }
+.section-list li { padding: 7px 0; border-top: 1px solid var(--border); }
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.section-head .form-input { flex: 1; min-width: 0; font-weight: 600; }
+.section-list .form-input + .secret-note, .section-head + .form-input { margin-top: 6px; }
+
+/* === CSS: Template Editor === */
+.view[data-view="template"] { max-width: 1280px; }
+.editor-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px 28px; }
+.template-lines { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 10px; }
+.template-line { display: grid; grid-template-columns: 90px minmax(0, 1fr); align-items: center; gap: 8px; }
+.section-number { flex-shrink: 0; min-width: 24px; color: var(--text-muted); font-size: 0.82rem; }
+.section-head .secret-note { order: 9; flex-basis: 100%; }
+.template-line .secret-note { grid-column: 1 / -1; }
+.template-section .section-head { flex-wrap: wrap; }
+.template-section .section-head .form-input { flex-basis: 120px; }
+.section-kind { margin: 5px 0 0 30px; }
+.placeholder-row { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.placeholder-row .form-select { width: auto; min-width: 0; max-width: 100%; }
+.placeholder-row .chip-btn { flex-shrink: 0; }
+.icon-btn:disabled { opacity: 0.35; cursor: default; }
+.preview-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.preview-head .form-select { width: auto; max-width: 100%; }
+#template-warnings { margin-top: 8px; }
+.placeholder-row + .field-hint { margin-top: 8px; }
+@media (min-width: 1000px) {
+    .editor-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    #template-preview { height: calc(100dvh - 300px); min-height: 480px; }
+}
+
 /* === CSS: Urgent Panel === */
 .urgent { max-width: 760px; margin: 14px auto 0; border: 2px solid var(--danger); border-radius: var(--radius); background: var(--bg-panel); }
 .urgent-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 12px; background: var(--danger); color: white; }

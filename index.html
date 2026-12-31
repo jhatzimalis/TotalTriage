@@ -167,6 +167,7 @@
             <div>
                 <div class="set-label">Custom playbooks and report templates</div>
                 <ul class="custom-list" id="custom-list"></ul>
+                <p style="margin:0 0 10px;"><button class="chip-btn" onclick="openTemplateEditor()">Edit report templates</button></p>
                 <p class="set-note hidden" id="backup-reminder" role="status"><b>Your custom items changed since the last backup.</b> Clearing browser data removes them.</p>
             </div>
             <div>
@@ -211,7 +212,7 @@
                 <li><b>Write what you saw</b> and where. An answer with evidence is a finding, and an assumption is kept apart.</li>
                 <li><b>Jump anywhere</b> with the path, or work in the <b>Checklist</b>. Changing an answer keeps the work you did.</li>
                 <li><b>Urgent</b> shows containment at any time. It opens by itself when an answer calls for it.</li>
-                <li><b>Conclude</b>, then copy the <b>Record</b> into your ticket.</li>
+                <li><b>Conclude</b>, then copy the <b>Record</b> into your ticket. You can switch sections off, add notes, change the text, or make your own report template.</li>
             </ol>
             <h3>Privacy and limits</h3>
             <ul>
@@ -286,6 +287,7 @@
 <script src="./js/storage.js"></script>
 <script src="./js/ui.js"></script>
 <script src="./js/intake.js"></script>
+<script src="./js/template-editor.js"></script>
 <script src="./js/dialogs.js"></script>
 <script src="./js/settings.js"></script>
 <script src="./js/main.js"></script>

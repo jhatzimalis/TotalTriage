@@ -55,6 +55,8 @@ frame.onload = () => {
         app.case.escalate = ${q.get('escalate') === '1'}; put('escalationNeed', 'Approval to rebuild WS-042.');
         setView('${state}');
     `);
+    if (state === 'sections') run(`openExample(); sectionsOpen = true; setSection('assumptions', { off: true }); setSection('impact', { note: 'Finance was told on 2026-12-29 at 12:10 UTC.' }); setView('record'); byId('record-text').value += 'My closing line for 192.0.2.44.'; editRecord(byId('record-text').value); renderView();`);
+    if (state === 'template') run(`openExample(); openTemplateEditor('${q.get('id') === 'escalation' ? 'escalation' : 'tp-malicious'}'); app.draft.sections.splice(2, 0, draftSection({ text: STATEMENTS.result.text + ' {{nope}}' })); app.draft.sections = app.draft.sections.filter(s => s.part !== 'gaps'); renderView();`);
     if (state === 'case') run(`goToStep('ongoing'); setTab('case');`);
     if (state === 'path') run(`goToStep('ongoing'); setTab('path');`);
     if (state === 'settings') run(`applyImport({ customPlaybooks: [JSON.parse(copyAsCustomText('customPlaybooks', currentPlaybook())).customPlaybooks[0]] }, true); openSettings();`);

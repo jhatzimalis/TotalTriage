@@ -110,6 +110,12 @@ function setField(id, text) {
     if(text) app.case.fields.set(id, text); else app.case.fields.delete(id);
     app.dirty = true;
 }
+// Switches a section of the record off, or adds a note to it, for this case only.
+function setSection(key, patch) {
+    const next = { off: false, note: '', ...app.case.sections.get(key), ...patch };
+    if(next.off || next.note) app.case.sections.set(key, next); else app.case.sections.delete(key);
+    app.dirty = true;
+}
 function setOutcome(id) {
     if(id !== '' && !Object.hasOwn(OUTCOMES, id)) return;
     app.case.outcome = id;

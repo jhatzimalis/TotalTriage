@@ -221,7 +221,8 @@ function writeSections(sections, { format, defang: defanged, redact }) {
         return showCodes(text, true);
     };
     const text = sections.map(({ title, blocks }) => {
-        const body = blocks.map(b => b.plain ? `${writer.text(safe(b.text), defanged)}` : writer.block({ ...b, label: b.label && safe(b.label), text: safe(b.text) }, defanged)).join('\n').replace(/\n{3,}(?=\*\*|```)/g, '\n\n').trim();
+        // A plain block after another one starts a new paragraph, so it does not become part of a list item.
+        const body = blocks.map((b, i) => b.plain ? `${i ? '\n' : ''}${writer.text(safe(b.text), defanged)}` : writer.block({ ...b, label: b.label && safe(b.label), text: safe(b.text) }, defanged)).join('\n').replace(/\n{3,}(?=\*\*|```)/g, '\n\n').trim();
         return [title && writer.heading(safe(title)), body].filter(Boolean).join('\n\n');
     }).filter(Boolean).join('\n\n');
     return { text: `${text}\n`, removed };

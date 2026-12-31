@@ -133,6 +133,8 @@ function applyImport(data, changedCustom) {
     }
     if(data.suite) Object.entries(data.suite).forEach(([k, v]) => setSuite(k, v));
     buildCatalogs();
+    // An untouched template in the editor follows the import. One with changes stays.
+    if(app.draft && !draftChanged()) app.draft = app.templates.has(app.draft.source) ? makeDraft(app.draft.source) : null;
     // The open case may use a playbook that has just come, gone, or changed.
     const playbook = currentPlaybook();
     if(playbook && !Object.hasOwn(playbook.steps, app.case.step)) app.case.step = pathOf(playbook).open || playbook.start;

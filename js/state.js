@@ -72,6 +72,7 @@ const newCase = () => ({
     ownActions: [],        // { text, status, at }
     signs: new Map(),      // SIGNS id -> true or false, when the user set it by hand
     outcome: '', confidence: '', tested: '', template: '', escalate: false,
+    sections: new Map(),   // record section -> { off, note }, for this case only (keys: sectionKey in js/templates.js)
     started: new Date().toISOString()
 });
 
@@ -83,12 +84,14 @@ const app = {
     favorites: [],
     settings: { teach: true, unbackedCustom: false },
     suite: { theme: 'dark', accent: 'blue', defang: true },
-    view: 'start',         // start, intake, step, checklist, conclude, record
+    view: 'start',         // start, intake, step, checklist, conclude, record, template
     tab: 'main',           // the pane a narrow screen shows: path, main, case
     urgentOpen: false,
     case: newCase(),
     intakeSkip: new Set(),  // entity keys the user left out of the intake
     dirty: false,          // the case changed since it was last saved to a file
     // Choices for this export only.
-    exports: { format: '', defang: null, redact: true }
+    exports: { format: '', defang: null, redact: true },
+    edited: null,          // the record text the user edited by hand: { text, base, out }. Never in a case file
+    draft: null            // the report template that is open in the editor
 };
