@@ -8,7 +8,7 @@ totaltriageData('playbook-generic-alert', {
       "id": "generic.alert",
       "title": "Any alert",
       "about": "Use it when no specific playbook fits, or when you do not know yet what you are looking at.",
-      "version": 3,
+      "version": 4,
       "reviewed": "2026-12-31",
       "match": { "words": ["alert"], "entities": [] },
       "sources": [
@@ -408,14 +408,14 @@ totaltriageData('playbook-generic-alert', {
         "preserve": [
           { "id": "save-view", "text": "Write down what you see now, with times in UTC: the alert, users, hosts, processes, and addresses." },
           { "id": "save-logs", "text": "Export the raw events and related logs before they expire or someone deletes them." },
-          { "id": "save-host", "text": "Collect memory and a triage package from the host, if your tools and policy allow it. Do it before any restart." },
+          { "id": "save-host", "text": "Collect memory and a triage package from the host, if your tools and policy allow it.", "note": "Do it before any restart." },
           { "id": "save-mail", "text": "Save a copy of any message involved, with its full headers." }
         ],
         "contain": [
-          { "id": "call", "text": "Tell the incident lead by phone or in person. An attacker may read the mail and chat of an affected account." },
+          { "id": "call", "text": "Tell the incident lead by phone or in person.", "note": "An attacker may read the mail and chat of an affected account." },
           { "id": "workstation", "text": "Workstation: isolate it from the network with your EDR, and leave it powered on." },
-          { "id": "server", "text": "Server or domain controller: agree on it with the system owner and the incident lead first. If isolation would stop the business, block accounts and network paths instead." },
-          { "id": "account", "text": "Account: revoke its sessions, reset the password, and remove what the attacker added (MFA methods, devices, app passwords, consents, rules). One of these alone can leave them in. If you can, disable the account until this is done." },
+          { "id": "server", "text": "Server or domain controller: agree on it with the system owner and the incident lead first.", "note": "If isolation would stop the business, block accounts and network paths instead." },
+          { "id": "account", "text": "Account: revoke its sessions, reset the password, and remove what the attacker added (MFA methods, devices, app passwords, consents, rules).", "note": "One of these alone can leave them in. If you can, disable the account until this is done." },
           { "id": "backups", "text": "Ransomware signs: isolate all affected systems at once, and protect the backups." },
           { "id": "power-off", "text": "Power off a device only if it cannot be disconnected from the network and damage is spreading.", "destroys": "Everything in memory is lost, including keys and running malware." },
           { "id": "block", "text": "Block the confirmed malicious addresses, domains, and hashes." }

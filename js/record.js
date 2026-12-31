@@ -100,7 +100,9 @@ const PARTS = {
         const times = timelineRows().map(x => x.at), done = actionBlocks('done'), todo = actionBlocks('todo');
         const who = [['Actor', entitiesOf().filter(e => e.role === 'actor')], ['Users', entitiesOf('user')], ['Hosts', entitiesOf('host')]].filter(([, l]) => l.length).map(([label, l]) => `${label}: ${namesOf(l)}`);
         const bad = entitiesOf(...INDICATORS).filter(e => ['Malicious', 'Suspicious'].includes(e.verdict));
-        const evidence = allAnswers().filter(({ given, answer }) => answer && answer.id !== 'unknown' && given.basis === 'seen' && given.evidence.trim()).map(({ given, step }) => `${withColon(step.title)} ${given.evidence.trim()}`);
+        // With a written reason, only what makes it urgent is added. The rest is in the notes below, and would bury it here.
+        const why = field('reasoning').trim();
+        const evidence = allAnswers().filter(({ given, answer }) => answer && answer.id !== 'unknown' && given.basis === 'seen' && given.evidence.trim() && (!why || answer.urgent?.length)).map(({ given, step }) => `${withColon(step.title)} ${given.evidence.trim()}`);
         return [
             { label: 'What I need', text: field('escalationNeed').trim() || 'Not written down' },
             field('escalationFrom').trim() && { label: 'From whom, and by when', text: field('escalationFrom').trim() },
@@ -108,7 +110,7 @@ const PARTS = {
             { label: 'What', text: field('statement').trim() || field('alertTitle').trim() || 'Not written down' },
             times.length && { label: 'When', text: times.length > 1 ? `${showTime(times[0])} to ${showTime(times[times.length - 1])}` : showTime(times[0]) },
             bad.length && { label: 'Indicators', text: bad.map(e => `${e.value} (${e.verdict.toLowerCase()})`).join('\n') },
-            { label: 'Evidence', text: [field('reasoning').trim(), ...evidence].filter(Boolean).join('\n') || 'Not written down' },
+            { label: 'Evidence', text: [why, ...evidence].filter(Boolean).join('\n') || 'Not written down' },
             { label: 'Actions taken', text: done.length ? done.map(b => `${b.label}: ${b.text}`).join('\n') : 'None recorded' },
             todo.length && { label: 'Still open', text: todo.map(b => b.text).join('\n') }
         ].filter(Boolean);

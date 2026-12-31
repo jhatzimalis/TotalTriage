@@ -89,9 +89,15 @@ function choices(value, options, onchange, attrs) {
 }
 
 // === JS: Case Fields ===
+// Alerts are recorded in UTC, and the clock on the wall usually is not.
+function clockHint(offset = -new Date().getTimezoneOffset()) {
+    if(!offset) return '';
+    const n = Math.abs(offset), minutes = n % 60;
+    return `Your computer is on UTC${offset < 0 ? '\u2212' : '+'}${Math.floor(n / 60)}${minutes ? `:${String(minutes).padStart(2, '0')}` : ''} now. Enter UTC, not local time.`;
+}
 // One field of the case. It writes to app.case while the user types, so a redraw loses nothing.
 function fieldControl(id) {
-    const { label, type, hint } = FIELDS[id];
+    const { label, type } = FIELDS[id], hint = [FIELDS[id].hint, type === 'time' && clockHint()].filter(Boolean).join(' ');
     if(type === 'entities') return h('div', { class: 'field' }, h('div', { class: 'field-hint' }, `Users, hosts, addresses, and files go into the entity list. ${app.case.entities.size ? `In the list: ${app.case.entities.size}.` : ''}`),
         h('div', {}, button('Add entities', () => showEntities(), { 'data-key': 'add-entities' })));
     const attrs = { class: `form-input${type === 'code' ? ' code-input' : ''}`, id: `f-${id}`, 'data-key': `f:${id}`, 'aria-describedby': hint ? `f-${id}-hint` : false, ...PRIVATE_FIELD, maxlength: LIMITS[type] || LIMITS.line,
@@ -105,6 +111,7 @@ function fieldControl(id) {
 // === JS: Page Frame ===
 function setView(view, focus = true) {
     app.view = view;
+    if(view === 'step') foldFields();
     if(view === 'ai') app.ai.fence = newFence();
     app.tab = 'main';
     renderAll();
@@ -155,7 +162,7 @@ function changeSign(id, on) {
 }
 function actionRow(action, redraw) {
     const warn = destroysEvidence(action);
-    return h('li', { class: 'action-row' }, h('div', {}, action.text, warn && h('div', { class: 'destroys' }, h('b', {}, 'Destroys evidence: '), warn)),
+    return h('li', { class: 'action-row' }, h('div', {}, action.text, action.note && h('div', { class: 'field-hint' }, action.note), warn && h('div', { class: 'destroys' }, h('b', {}, 'Destroys evidence: '), warn)),
         choices(app.case.actions.get(action.key)?.status || '', { '': 'Not decided', ...ACTION_STATUS }, v => { setAction(action.key, v); renderCaseBar(); redraw(); }, { 'data-key': `action:${action.key}`, 'aria-label': `Status: ${action.text.slice(0, 80)}` }));
 }
 function renderUrgent() {
@@ -286,7 +293,7 @@ function startView() {
             : h('div', { class: 'start-cards' },
                 h('button', { class: 'start-card', 'data-key': 'start-alert', onclick: startIntake }, h('span', { class: 'theme-emoji', 'aria-hidden': 'true' }, '🚨'), h('b', {}, 'I have an alert'), h('span', {}, 'Paste it, and get a playbook suggested.')),
                 h('button', { class: 'start-card', 'data-key': 'start-open', onclick: pickCaseFile }, h('span', { class: 'theme-emoji', 'aria-hidden': 'true' }, '📂'), h('b', {}, 'Open a saved case'), h('span', {}, 'Continue from a case file.')),
-                h('button', { class: 'start-card', 'data-key': 'start-example', onclick: openExample }, h('span', { class: 'theme-emoji', 'aria-hidden': 'true' }, '🧪'), h('b', {}, 'Try the example'), h('span', {}, 'A finished case. All data is invented.'))),
+                h('button', { class: 'start-card', 'data-key': 'start-example', onclick: () => startTour() }, h('span', { class: 'theme-emoji', 'aria-hidden': 'true' }, '🧪'), h('b', {}, 'Try the example'), h('span', {}, 'A finished case with a short tour. All data is invented.'))),
         h('h3', {}, 'I know what this is'),
         h('ul', { class: 'playbook-list' }, ...list.map(({ item, custom }) => {
             const fav = app.favorites.includes(item.id);
@@ -306,6 +313,19 @@ function toggleFavorite(id) {
 }
 
 // --- Step ---
+// Fields that were filled in earlier, on the alert page, start closed. Otherwise they push the answers off the screen.
+let fold = { step: '', open: false };
+const filledFields = step => (step?.fields || []).filter(id => FIELDS[id].type !== 'entities' && field(id).trim()).length;
+function foldFields() {
+    const id = app.case.step, step = currentPlaybook()?.steps[id];
+    fold = { step: step?.fields?.length > 3 && filledFields(step) ? id : '', open: false };
+}
+function stepFields(id, step) {
+    const fields = h('div', { class: 'fields' }, ...step.fields.map(fieldControl));
+    if(fold.step !== id) return fields;
+    const details = h('details', { class: 'more step-fields', open: fold.open }, h('summary', { 'data-key': 'fields', onclick: () => { fold.open = !details.open; } }, `What the alert says (${filledFields(step)} of ${step.fields.filter(x => FIELDS[x].type !== 'entities').length} filled in)`), fields);
+    return details;
+}
 function stepView() {
     const playbook = currentPlaybook();
     if(!playbook) return missingPlaybookView();
@@ -317,7 +337,7 @@ function stepView() {
         h('div', { class: 'step-level' }, `Level ${step.level}: ${LEVELS[step.level]}`),
         viewTitle(step.ask),
         teach && h('p', { class: 'lead' }, step.why),
-        step.fields && h('div', { class: 'fields' }, ...step.fields.map(fieldControl)),
+        step.fields && stepFields(id, step),
         h('div', { class: 'answers', role: 'group', 'aria-labelledby': 'view-title' }, ...step.answers.map((a, i) => h('button', { class: 'answer', 'data-key': `answer:${a.id}`, 'aria-pressed': String(answer?.id === a.id), onclick: () => chooseAnswer(id, a.id) },
             i < 9 && h('kbd', { 'aria-hidden': 'true' }, String(i + 1)), h('span', {}, a.label)))),
         answer && h('div', { class: 'given' },
@@ -336,37 +356,64 @@ function stepView() {
             step.tools?.length && h('details', { class: 'more', open: teach }, h('summary', {}, 'Tools'), h('ul', { class: 'tools' }, ...step.tools.map(toolRow))),
             more('Watch out', step.traps, teach),
             more('Details by product and framework', step.vendor, false),
-            h('label', { class: 'check-label' }, h('input', { type: 'checkbox', checked: teach, 'data-key': 'teach', onchange: e => { app.settings.teach = e.target.checked; save('settings'); renderView(); } }), 'Show the explanations'))
+            teachSwitch())
     ];
 }
+const teachSwitch = () => h('label', { class: 'check-label' }, h('input', { type: 'checkbox', checked: app.settings.teach, 'data-key': 'teach', onchange: e => { app.settings.teach = e.target.checked; save('settings'); renderView(); } }), 'Show the explanations');
 
 // --- Checklist ---
 function checklistView() {
     const playbook = currentPlaybook();
     if(!playbook) return missingPlaybookView();
+    const teach = app.settings.teach, path = [...pathOf(playbook).steps, ...stepsLeft(playbook)];
     const row = id => {
-        const step = playbook.steps[id], state = stepState(playbook, id), given = answerOf(playbook.id, id);
+        const step = playbook.steps[id], state = stepState(playbook, id), found = readAnswer(playbook, id), given = found?.given;
+        const change = patch => { changeAnswer(id, patch); renderCaseState(); renderView(); };
         return h('li', { class: `check-row ${state}` }, h('span', { class: 'mark', 'aria-hidden': 'true' }, { none: '', gap: '?', done: '✓' }[state]),
-            h('div', { class: 'check-main' }, h('button', { class: 'link-btn', 'data-key': `go:${id}`, onclick: () => goToStep(id) }, step.title), h('div', {}, step.ask),
-                step.how?.length > 0 && bullets(step.how),
-                step.coverage && h('div', { class: 'field-hint' }, `Confirm: ${lowerFirst(step.coverage)}.${given && readAnswer(playbook, id)?.answer.absence && !given.covered ? ' Not confirmed yet: open the step.' : ''}`),
-                given?.evidence && h('div', { class: 'field-hint' }, `Noted: ${displayText(given.evidence)}`)),
-            choices(given?.answer || '', { '': 'Not answered', ...Object.fromEntries(step.answers.map(a => [a.id, a.label])) }, v => { if(v) chooseAnswer(id, v); else { clearAnswer(id); renderCaseState(); renderView(); } }, { 'data-key': `check:${id}`, 'aria-label': `Answer: ${step.title}` }));
+            h('div', { class: 'check-main' }, h('button', { class: 'link-btn', 'data-key': `go:${id}`, onclick: () => goToStep(id) }, step.title), !path.includes(id) && h('span', { class: 'field-hint' }, ' not on your path'), h('div', {}, step.ask),
+                teach && step.how?.length > 0 && bullets(step.how),
+                h('div', { class: 'check-answer no-print' },
+                    choices(given?.answer || '', { '': 'Not answered', ...Object.fromEntries(step.answers.map(a => [a.id, a.label])) }, v => { if(v) chooseAnswer(id, v); else { clearAnswer(id); renderCaseState(); renderView(); } }, { 'data-key': `check:${id}`, 'aria-label': `Answer: ${step.title}` }),
+                    found && found.answer.id !== 'unknown' && choices(given.basis, BASIS, v => change({ basis: v }), { 'data-key': `check-basis:${id}`, 'aria-label': `How you know: ${step.title}` })),
+                h('p', { class: 'print-only' }, step.answers.map(a => `${found?.answer.id === a.id ? '☒' : '☐'}\u00a0${a.label}`).join('   ')),
+                found?.answer.absence ? h('label', { class: 'check-label' }, h('input', { type: 'checkbox', checked: given.covered, 'data-key': `check-covered:${id}`, onchange: e => change({ covered: e.target.checked }) }), `Confirmed: ${lowerFirst(step.coverage)}`)
+                    : teach && step.coverage && h('div', { class: 'field-hint' }, `If nothing is found, confirm: ${lowerFirst(step.coverage)}.`),
+                found && h('textarea', { class: 'form-input no-print', rows: 1, 'data-key': `check-evidence:${id}`, 'aria-label': `Evidence: ${step.title}`, placeholder: found.answer.id === 'unknown' ? 'What did you try?' : 'What did you see, and where?', maxlength: LIMITS.long, ...PRIVATE_FIELD, value: given.evidence, oninput: e => { changeAnswer(id, { evidence: e.target.value }); renderCaseBar(); } }),
+                h('p', { class: 'print-only' }, given?.evidence ? `Noted: ${displayText(redactSecrets(given.evidence).text)}` : 'Noted:')));
     };
     const titles = ids => ids.map(s => playbook.steps[s].title).join(', ');
-    const plain = actions => h('ul', {}, ...actions.map(a => h('li', {}, a.text, destroysEvidence(a) && h('span', { class: 'field-hint' }, ` Destroys evidence: ${destroysEvidence(a)}`))));
+    const plain = actions => h('ul', {}, ...actions.map(a => h('li', {}, a.text, a.note && h('span', { class: 'field-hint' }, ` ${a.note}`), destroysEvidence(a) && h('span', { class: 'field-hint' }, ` Destroys evidence: ${destroysEvidence(a)}`))));
     return [
         viewTitle(`Checklist: ${playbook.title}`),
         h('p', { class: 'lead no-print' }, 'The whole playbook on one page. Answers here and in the steps are the same.'),
-        h('div', { class: 'button-row no-print' }, bigButton('🖨️', 'Print', () => window.print(), { 'data-key': 'print' })),
+        h('div', { class: 'button-row no-print' }, bigButton('🖨️', 'Print', () => window.print(), { 'data-key': 'print' }), teachSwitch()),
         ...Object.entries(LEVELS).flatMap(([level, name]) => {
             const ids = Object.keys(playbook.steps).filter(id => playbook.steps[id].level === Number(level));
             return ids.length ? [h('h3', {}, `Level ${level}: ${name}`), h('ul', { class: 'check-list' }, ...ids.map(row))] : [];
         }),
         ...containmentPlan().groups.flatMap(g => [h('h3', {}, g.title), plain(g.actions)]),
-        ...Object.entries(OUTCOMES).flatMap(([id, o]) => [h('h3', {}, `Before you close as: ${o.label.toLowerCase()}`), h('p', {}, `Checks: ${titles(playbook.outcomes[id].needs)}.`), ...(playbook.outcomes[id].branches || []).map(b => h('p', {}, `If you went through "${playbook.steps[b.step].title}": ${titles(b.needs)}.`)), plain(playbook.outcomes[id].actions)])
+        ...Object.entries(OUTCOMES).flatMap(([id, o]) => [h('h3', {}, `Before you close as: ${o.label.toLowerCase()}`), h('p', {}, sentence(`Checks: ${titles(playbook.outcomes[id].needs)}`)), ...(playbook.outcomes[id].branches || []).map(b => h('p', {}, sentence(`If you went through "${playbook.steps[b.step].title}": ${titles(b.needs)}`))), plain(playbook.outcomes[id].actions)]),
+        ...aboutPlaybook(playbook)
     ];
 }
+// Where the content comes from. The addresses are shown in full, because a custom playbook can name any.
+function aboutPlaybook(playbook) {
+    const { custom } = app.playbooks.get(playbook.id);
+    return [h('h3', {}, 'About this playbook'),
+        h('p', {}, `${custom ? 'Custom playbook. Nobody has checked it for TotalTriage.' : `Version ${playbook.version}, last checked ${playbook.reviewed}.`} It is guidance: your organization's own procedures come first.`),
+        playbook.sources.length > 0 && h('details', { class: 'more' }, h('summary', { 'data-key': 'sources' }, `Sources (${playbook.sources.length})`), h('ul', {}, ...playbook.sources.map(url => h('li', {}, h('button', { class: 'link-btn', 'data-key': `source:${url}`, onclick: () => openExternal(url) }, url)))))];
+}
+
+// --- Print ---
+// The record is a text field, and a printer shows only the part that is scrolled into view. A copy is printed instead.
+function preparePrint() {
+    if(app.view === 'checklist') renderView();
+    if(app.view !== 'record') return;
+    const text = app.edited ? app.edited.text : buildRecord().text;
+    byId('print-record')?.remove();
+    byId('view').append(h('pre', { class: 'print-only', id: 'print-record' }, app.exports.redact ? redactSecrets(text).text : text));
+}
+const endPrint = () => byId('print-record')?.remove();
 
 // --- Conclude ---
 function concludeView() {
@@ -423,7 +470,7 @@ function recordView() {
         h('ul', { class: 'warnings', id: 'record-warnings', role: 'status' }, ...recordWarnings(record)),
         h('textarea', { class: 'form-input record-text', id: 'record-text', 'aria-label': 'Record text. You can edit it before you copy it', 'data-key': 'record-text', 'data-secret': 'Copy and Download leave them out while Remove secrets is on.', ...PRIVATE_FIELD, value: app.edited ? app.edited.text : record.text, oninput: e => editRecord(e.target.value) }),
         h('ul', { class: 'warnings', id: 'record-edits', role: 'status' }, ...editNotices(record)),
-        h('div', { class: 'button-row' }, bigButton('📋', 'Copy', copyRecord, { 'data-key': 'copy-record', class: 'btn-fancy btn-primary' }), bigButton('💾', 'Download', downloadRecord, { 'data-key': 'download-record' })),
+        h('div', { class: 'button-row' }, bigButton('📋', 'Copy', copyRecord, { 'data-key': 'copy-record', class: 'btn-fancy btn-primary' }), bigButton('💾', 'Download', downloadRecord, { 'data-key': 'download-record' }), bigButton('🖨️', 'Print', () => window.print(), { 'data-key': 'print-record' })),
         h('p', { class: 'field-hint' }, 'You can change the text above before you copy it. Read it before you share it: finding secrets is best effort. Saved files are not encrypted, and clipboard history can keep what you copy.')
     ];
 }
@@ -461,6 +508,7 @@ function recordWarnings(record) {
         ...record.warnings.map(w => h('li', {}, w)),
         lost.length > 0 && h('li', {}, `Not in this template: ${lost.join(', ')}. It stays in the case.`),
         app.case.outcome && fits && template && fits.id !== template.id && h('li', {}, `The template "${fits.name}" fits this outcome. `, button('Use it', () => replaceEdits(() => useTemplate(fits.id)), { 'data-key': 'use-fitting' })),
+        app.case.escalate && !field('escalationNeed').trim() && escalationLayer()?.sections.some(s => s.part === 'escalation-intelligence') && h('li', {}, 'This escalation does not say what you need. Fill in "What I need", so the reader knows what to do.'),
         !app.exports.redact && h('li', {}, 'Passwords, tokens, and keys are not removed from this export.'),
         draftChanged() && h('li', {}, `Your changes to the template "${app.draft.name}" are not saved. `, button('Continue editing', () => setView('template'), { 'data-key': 'continue-template' }))
     ].filter(Boolean);

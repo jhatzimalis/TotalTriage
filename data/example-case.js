@@ -189,6 +189,8 @@ totaltriageData('example-case', {
       "impact": "One mailbox was open to the attacker from 08:43 to 10:20 UTC. 14 messages with supplier bank details were read. Nothing was sent.",
       "scope": "The account m.rivera@example.com. No other account and no computer was affected as far as the logs show. App sign-ins were not checked.",
       "recommendations": "Call both suppliers on a known number, and confirm any change of bank details by phone.\nMove buyers and finance to passkeys or security keys.\nCollect the log of app sign-ins in the SIEM.",
+      "escalationNeed": "Tell both suppliers today that their bank details were read, and decide whether the privacy office must report it.",
+      "escalationFrom": "Head of finance and the privacy office, by 2026-12-29 17:00 UTC",
       "notes": "This is an example. All names, addresses, and events are invented. Change an answer, or open a step from the path, to see what happens to the record."
     },
     "entities": [

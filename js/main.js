@@ -20,6 +20,9 @@ function setupListeners() {
     document.querySelector('main').addEventListener('input', e => { if(e.target.matches(SECRET_FIELDS)) flagSecret(e.target, true); });
     document.addEventListener('keydown', handleGlobalKey);
     window.addEventListener('hashchange', applyDeepLink);
+    window.addEventListener('beforeprint', preparePrint);
+    window.addEventListener('afterprint', endPrint);
+    byId('timeline-clock').textContent = clockHint();
     // The case is only in memory.
     window.addEventListener('beforeunload', e => { if(hasUnsaved() || draftChanged()) { e.preventDefault(); e.returnValue = ''; } });
     // A shared setting changed in another tab or app.

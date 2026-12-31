@@ -8,7 +8,7 @@ totaltriageData('playbook-identity-suspicious-signin', {
       "id": "identity.suspicious-signin",
       "title": "Suspicious sign-in",
       "about": "Impossible travel, an unfamiliar place or device, a password spray, unexpected MFA prompts, or a stolen session.",
-      "version": 3,
+      "version": 4,
       "reviewed": "2026-12-31",
       "match": {
         "words": [
@@ -651,13 +651,13 @@ totaltriageData('playbook-identity-suspicious-signin', {
           { "id": "save-message", "text": "Save a copy of the phishing message, if there is one, with its full headers." }
         ],
         "contain": [
-          { "id": "safe-channel", "text": "Tell the user and the incident lead by phone or in person. The attacker may read the mail and chat of this account." },
-          { "id": "disable", "text": "Disable the account until the next steps are done. For a service account or a shared account, agree on it with the owner first." },
-          { "id": "revoke", "text": "Revoke all sessions. This alone is not enough: with the password, the attacker signs in again." },
-          { "id": "reset", "text": "Reset the password, and give the new one to the user in person or by phone. If the account is synchronized from Active Directory, reset it twice there." },
+          { "id": "safe-channel", "text": "Tell the user and the incident lead by phone or in person.", "note": "The attacker may read the mail and chat of this account." },
+          { "id": "disable", "text": "Disable the account until the next steps are done.", "note": "For a service account or a shared account, agree on it with the owner first." },
+          { "id": "revoke", "text": "Revoke all sessions.", "note": "This alone is not enough: with the password, the attacker signs in again." },
+          { "id": "reset", "text": "Reset the password, and give the new one to the user in person or by phone.", "note": "If the account is synchronized from Active Directory, reset it twice there." },
           { "id": "take-out", "text": "Take out what the attacker added: MFA methods, devices, app passwords, app consents, roles, inbox rules, and forwarding.", "destroys": "Each of these is evidence. Export the details first." },
           { "id": "app-sessions", "text": "End the sessions in important apps that keep their own sign-in, such as VPN, HR, and finance." },
-          { "id": "block-address", "text": "Block the attacker's addresses and domains. Check first that no customer or colleague shares them. Attackers change addresses, so this only helps a little." }
+          { "id": "block-address", "text": "Block the attacker's addresses and domains.", "note": "Check first that no customer or colleague shares them. Attackers change addresses, so this only helps a little." }
         ]
       },
       "outcomes": {
@@ -700,7 +700,7 @@ totaltriageData('playbook-identity-suspicious-signin', {
             { "step": "attempt", "needs": ["trigger", "ongoing", "stakes", "success", "failure", "spray", "later", "attempt"] }
           ],
           "actions": [
-            { "id": "safe-reset", "text": "Revoke the sessions and reset the password anyway. It costs little, and it ends the access if there was any." },
+            { "id": "safe-reset", "text": "Revoke the sessions and reset the password anyway.", "note": "It costs little, and it ends the access if there was any." },
             { "id": "get-logs", "text": "Request the missing logs from whoever has them, before they expire." },
             { "id": "watch-user", "text": "Set up monitoring for the user and the addresses, with a date for the next look." }
           ]

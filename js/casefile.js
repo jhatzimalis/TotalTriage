@@ -137,6 +137,7 @@ function resetExports() {
     app.ai = newAi(app.ai);
     openNotes.clear();
     clearHandoffNote();
+    endTour();
 }
 // Edits to the record text count until they were copied or downloaded.
 const hasUnsaved = () => app.dirty || !!(app.edited && !app.edited.out);

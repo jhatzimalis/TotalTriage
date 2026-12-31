@@ -11,6 +11,21 @@
     <!-- === Metadata === -->
     <meta name="description" content="TotalTriage guides you from a security alert to a conclusion you can defend, one question at a time, and writes the case record along the way. Client-side only.">
 
+    <!-- === Open Graph / Social Sharing === -->
+    <meta property="og:title" content="TotalTriage">
+    <meta property="og:description" content="From a security alert to a conclusion you can defend, one question at a time. Client-side triage and investigation playbooks for SOC and incident response.">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://jhatzimalis.github.io/TotalTriage/">
+    <meta property="og:image" content="https://jhatzimalis.github.io/TotalTriage/social.png">
+    <meta property="og:image:width" content="1280">
+    <meta property="og:image:height" content="640">
+
+    <!-- === Twitter Card Data === -->
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="TotalTriage">
+    <meta name="twitter:description" content="Client-side triage and investigation playbooks for SOC and incident response.">
+    <meta name="twitter:image" content="https://jhatzimalis.github.io/TotalTriage/social.png">
+
     <!-- === Favicon === -->
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧭</text></svg>">
 
@@ -72,8 +87,9 @@
         <div class="pane-scroll" id="path"></div>
     </nav>
 
-    <!-- === Center Pane: Urgent Panel and View === -->
+    <!-- === Center Pane: Tour, Urgent Panel, and View === -->
     <div class="pane-center" role="region" aria-label="Current page">
+        <section class="handoff-note tour hidden" id="tour" aria-label="Tour of the example"></section>
         <section class="urgent hidden" id="urgent" aria-label="Urgent"></section>
         <div class="handoff-note hidden" id="handoff-note" role="status"></div>
         <div class="view" id="view"></div>
@@ -105,7 +121,8 @@
             <details class="case-box" open>
                 <summary>Timeline<span id="timeline-count"></span></summary>
                 <label class="field-hint" for="timeline-at">Event time (UTC)</label>
-                <input class="form-input" type="datetime-local" id="timeline-at" autocomplete="off">
+                <p class="field-hint" id="timeline-clock"></p>
+                <input class="form-input" type="datetime-local" id="timeline-at" autocomplete="off" aria-describedby="timeline-clock">
                 <textarea class="form-input" id="timeline-text" rows="2" maxlength="20000" aria-label="What happened" placeholder="What happened" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" data-gramm="false"></textarea>
                 <button class="chip-btn" onclick="submitTimeline()">Add event</button>
                 <ul class="row-list" id="timeline-list"></ul>
@@ -223,14 +240,17 @@
         </div>
         <div class="modal-body guide">
             <ol class="guide-steps">
-                <li><b>Start</b> with <b>I have an alert</b>: paste it, check what was found, and take a suggested playbook or your own choice. Or look around in <b>Try the example</b>.</li>
+                <li><b>Start</b> with <b>I have an alert</b>: paste it, check what was found, and take a suggested playbook or your own choice.</li>
                 <li><b>Answer one question at a time.</b> "Can't tell" is always an answer. It records what was missing and moves on.</li>
                 <li><b>Write what you saw</b> and where. An answer with evidence is a finding, and an assumption is kept apart.</li>
-                <li><b>Jump anywhere</b> with the path, or work in the <b>Checklist</b>. Changing an answer keeps the work you did.</li>
+                <li><b>Jump anywhere</b> with the path. If you know the work, use the <b>Checklist</b> with the explanations switched off. Changing an answer keeps the work you did.</li>
                 <li><b>Urgent</b> shows containment at any time. It opens by itself when an answer calls for it.</li>
                 <li><b>Conclude</b>, then copy the <b>Record</b> into your ticket. You can switch sections off, add notes, change the text, or make your own report template.</li>
                 <li>If your organization approved an AI tool, <b>AI</b> builds a prompt to copy, with labels instead of names. TotalTriage never contacts one, and the verdict stays yours.</li>
             </ol>
+            <h3>See it on an example</h3>
+            <p>An invented case, already finished: a user signed in on a fake page, and an attacker took over the session. The tour shows in seven short stops how the alert became a record.</p>
+            <div class="button-row"><button class="chip-btn" id="guide-tour" onclick="closeDialog('guide-modal'); startTour()">Start the tour</button></div>
             <h3>Privacy and limits</h3>
             <ul>
                 <li>The case stays in this tab and is gone when you close it. <b>Save</b> writes it to a file, which is not encrypted.</li>
@@ -330,6 +350,7 @@
 <script src="./js/handoff.js"></script>
 <script src="./js/ai.js"></script>
 <script src="./js/template-editor.js"></script>
+<script src="./js/tour.js"></script>
 <script src="./js/dialogs.js"></script>
 <script src="./js/settings.js"></script>
 <script src="./js/main.js"></script>

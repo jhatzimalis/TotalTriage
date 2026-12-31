@@ -7,7 +7,7 @@ totaltriageData('playbook-endpoint-suspicious-process', {
       "id": "endpoint.suspicious-process",
       "title": "Suspicious process or command",
       "about": "An unusual command line, script, parent process, or remote access tool on a computer or server.",
-      "version": 2,
+      "version": 3,
       "reviewed": "2026-12-31",
       "match": {
         "words": [
@@ -566,16 +566,16 @@ totaltriageData('playbook-endpoint-suspicious-process', {
       "containment": {
         "preserve": [
           { "id": "save-command", "text": "Copy the full command line, the script, and the process tree, with times in UTC." },
-          { "id": "save-state", "text": "Collect memory and a triage package from the host, if your tools and policy allow it. Do it before any restart." },
+          { "id": "save-state", "text": "Collect memory and a triage package from the host, if your tools and policy allow it.", "note": "Do it before any restart." },
           { "id": "save-host-logs", "text": "Export the process, logon, and script logs of the host, before they expire or someone clears them." }
         ],
         "contain": [
           { "id": "isolate-pc", "text": "Workstation: isolate it from the network with your EDR, and leave it powered on." },
-          { "id": "isolate-critical", "text": "Server or domain controller: agree on it with the system owner and the incident lead first. If isolation would stop the business, block accounts and network paths instead." },
-          { "id": "cut-account", "text": "Disable the account that ran the command, or revoke its sessions and reset its password. For a service account, agree on it with the owner first." },
+          { "id": "isolate-critical", "text": "Server or domain controller: agree on it with the system owner and the incident lead first.", "note": "If isolation would stop the business, block accounts and network paths instead." },
+          { "id": "cut-account", "text": "Disable the account that ran the command, or revoke its sessions and reset its password.", "note": "For a service account, agree on it with the owner first." },
           { "id": "cut-remote", "text": "End the remote session, and block the remote access tool and its addresses, if nobody in IT uses them." },
-          { "id": "block-target", "text": "Block the addresses and files that the command names. Check first that they are not shared services." },
-          { "id": "all-together", "text": "If several hosts are affected, contain them at the same time, and talk about it by phone. An attacker who notices moves on." }
+          { "id": "block-target", "text": "Block the addresses and files that the command names.", "note": "Check first that they are not shared services." },
+          { "id": "all-together", "text": "If several hosts are affected, contain them at the same time, and talk about it by phone.", "note": "An attacker who notices moves on." }
         ]
       },
       "outcomes": {
@@ -587,7 +587,7 @@ totaltriageData('playbook-endpoint-suspicious-process', {
           ],
           "actions": [
             { "id": "rebuild", "text": "Rebuild the affected hosts from a trusted image.", "destroys": "All evidence on the disk is lost. Save what you need first." },
-            { "id": "reset-exposed", "text": "Reset the passwords of all accounts that were signed in to the affected hosts. Start with administrators and service accounts." },
+            { "id": "reset-exposed", "text": "Reset the passwords of all accounts that were signed in to the affected hosts.", "note": "Start with administrators and service accounts." },
             { "id": "close-origin", "text": "Close the way in: the message, the exposed service, the missing update, or the remote access tool." },
             { "id": "limit-tools", "text": "Ask whether the misused tool can be limited to the people who need it." }
           ]

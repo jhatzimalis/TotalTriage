@@ -1179,12 +1179,103 @@ test('zoom is allowed and reduced motion is respected', () => {
     const check = label => { [w.document.documentElement, ...all('main, .case-bar, .pane-left, .pane-center, .pane-right, .pane-scroll, .modal-body, .modal')].forEach(el => { if (el.getClientRects().length) ok(el.scrollWidth <= el.clientWidth + 1, `${label}: ${el.className || el.tagName} ${el.scrollWidth} > ${el.clientWidth}`); });
         visible(w.document).filter(el => !el.closest('.toggle-switch')).forEach(el => { const r = el.getBoundingClientRect(); ok(r.right <= w.innerWidth + 1 && r.left >= -1, label + ' off screen: ' + describe(el)); }); };
     VIEWS.forEach(v => { w.setView(v); check(v); }); w.setView('step'); w.toggleUrgent(true); check('urgent'); ['path', 'case', 'main'].forEach(t => { w.setTab(t); check(t); }); Object.entries(DIALOGS).forEach(([id, open]) => { open(); check(id); while (w.eval('openDialogs.length')) press('Escape'); });
+    w.app.dirty = false; w.app.edited = null; w.startTour(); get('TOUR').forEach((t, i) => { run(`showTour(${i})`); check('tour ' + i); });
 }));
 test('layout: on a phone the panes are tabs, and all work', async () => {
     await busy(390, 700); w.setView('step'); const shows = sel => all(sel)[0].getClientRects().length > 0; const tab = t => all('#pane-tabs button').find(b => b.dataset.tab === t).click(); eq([shows('.pane-left'), shows('.pane-center'), shows('.pane-right')], [false, true, false]); tab('case'); eq([shows('.pane-center'), shows('.pane-right')], [false, true]); tab('path'); key('step:real').click(); eq([shows('.pane-left'), shows('.pane-center'), step()], [false, true, 'real']);
     tab('case'); $('urgent-btn').click(); ok(shows('.pane-center'), 'urgent is hidden behind a tab');
 });
 test('tools: the screenshot page acts only from disk', () => ok(readFile('shot.html').includes("location.protocol === 'file:'"), 'shot.html'));
+
+// --- Three people: a new analyst, a senior with the checklist, and an incident lead who reads the record ---
+test('step: alert fields that were filled in before start closed, so the answers are in view, and stay open once opened', () => {
+    intake({ ...SIGNIN_ALERT }); key('use:generic.alert').click(); const box = () => all('details.step-fields')[0]; eq([box().open, key('fields').textContent], [false, 'What the alert says (4 of 6 filled in)']);
+    ok(key('answer:known').getBoundingClientRect().bottom < w.innerHeight, 'the answers are off the screen'); key('fields').click(); eq(box().open, true); type($('f-logic'), 'Two countries'); key('answer:known').click(); eq([box().open, $('f-logic').value], [true, 'Two countries']);
+    w.startNewCase(G); eq(all('details.step-fields').length, 0, 'nothing filled in:');
+});
+test('time fields: the hint names the offset of this computer', () => {
+    eq([0, -300, 330, 60].map(m => w.clockHint(m)), ['', 'Your computer is on UTC\u22125 now. Enter UTC, not local time.', 'Your computer is on UTC+5:30 now. Enter UTC, not local time.', 'Your computer is on UTC+1 now. Enter UTC, not local time.']);
+});
+test('checklist: evidence, how you know, and coverage are filled in without leaving it, and the explanations can be hidden', () => {
+    start(); w.setView('checklist'); pickIn(key('check:history'), 'none'); eq(get("stepState(currentPlaybook(), 'history')"), 'gap'); key('check-covered:history').click(); type(key('check-evidence:history'), 'SIEM, 90 days'); pickIn(key('check-basis:history'), 'told');
+    eq(get("(({ covered, evidence, basis }) => [covered, evidence, basis])(answerOf('generic.alert', 'history'))"), [true, 'SIEM, 90 days', 'told']); eq(w.app.view, 'checklist'); ok(key('step:history').className.includes('done'), 'path');
+    const bullets = () => all('.check-main ul').length; ok(bullets() > 5, 'no explanations'); key('teach').click(); eq([bullets(), get('app.settings.teach')], [0, false]);
+});
+test('checklist: steps the answers led past are marked', () => { signin(); go(SIGNIN_WALKS['a blocked spray'][0]); w.setView('checklist'); const row = id => key('go:' + id).parentElement.textContent; ok(row('mfa').includes('not on your path') && !row('failure').includes('not on your path'), row('mfa')); });
+test('checklist: says when the playbook was checked and against what, and a custom one was not', async () => {
+    await load({ totaltriage_custom_playbooks: [small('one', { sources: ['https://example.com/a?b=c'] })] }); start(); w.setView('checklist'); ok(/Version \d+, last checked \d{4}-/.test($('view').textContent) && $('view').textContent.includes("your organization's own procedures come first"), 'built-in');
+    w.switchPlaybook('custom.one'); w.setView('checklist'); ok($('view').textContent.includes('Nobody has checked it'), 'custom'); key('source:https://example.com/a?b=c').click(); eq(w.opened, [['https://example.com/a?b=c', 'noopener,noreferrer']]);
+});
+test('actions: advice is on the page, and not in the record as if it had been done', () => {
+    signin(); w.toggleUrgent(true); ok($('urgent').textContent.includes('This alone is not enough'), 'page'); w.setAction(S + '/revoke', 'done'); const r = record(); ok(r.includes('Revoke all sessions.') && !r.includes('This alone is not enough'), r);
+    eq(why(edited(p => { p.outcomes.malicious.actions = [{ id: 'x', text: 'Do it', note: 5 }]; })).includes('"x" note must be text'), true);
+});
+test('escalation: a missing request is pointed out, and with a reason only the urgent evidence is repeated', () => {
+    start(); say('known', 'Rule text'); say('active', 'Still running'); w.app.case.escalate = true; w.setView('record'); const warns = () => $('record-warnings').textContent.includes('does not say what you need'); ok(warns(), 'no warning'); type($('f-escalationNeed'), 'Isolate WS-1'); ok(!warns(), 'still warns');
+    const top = () => section(record(), 'Actionable intelligence'); ok(top().includes('Rule text') && top().includes('Still running'), top()); w.setField('reasoning', 'Because of X'); ok(top().includes('Because of X') && !top().includes('Rule text') && top().includes('Still running'), top()); ok(section(record(), 'What is known').includes('Rule text'), 'lost from the notes');
+});
+test('print: the whole record is printed, with secrets left out, and the copy goes away afterwards', () => {
+    start(); w.setView('record'); type($('record-text'), 'My own text password=Hunter2xx\n' + 'x\n'.repeat(200) + 'last line'); w.dispatchEvent(new w.Event('beforeprint')); const text = $('print-record').textContent; ok(text.endsWith('last line') && !text.includes('Hunter2xx'), text.slice(0, 80)); w.dispatchEvent(new w.Event('beforeprint')); eq(all('#print-record').length, 1); w.dispatchEvent(new w.Event('afterprint')); eq(all('#print-record').length, 0);
+    let printed = 0; w.print = () => printed++; key('print-record').click(); eq(printed, 1);
+    key('step:trigger').click(); key('answer:known').click(); type($('evidence'), 'cmd password=Hunter2xx'); w.setView('checklist'); w.dispatchEvent(new w.Event('beforeprint')); ok(!all('.print-only').some(p => p.textContent.includes('Hunter2xx')) && all('.print-only').some(p => p.textContent.includes('Noted: cmd')), 'checklist');
+});
+test('tour: walks through the example by keyboard, changes nothing, and ends with the case', () => {
+    w.openDialog('guide-modal'); $('guide-tour').click(); eq([isOpen('guide-modal'), w.app.view, w.document.activeElement.dataset.key], [false, 'intake', 'tour-next']); const before = J({ ...w.makeCaseFile().case, step: '' }), n = get('TOUR.length'), seen = [];
+    for (let i = 1; i <= n; i++) { ok($('tour').textContent.startsWith(`Tour ${i} of ${n}. `) && !/false|undefined/.test($('tour').textContent), $('tour').textContent); ok($('announce').textContent.includes(`${i} of ${n}`), 'silent'); ok($('tour').getBoundingClientRect().bottom < 300, 'the tour is off the screen at stop ' + i); seen.push([w.app.view, step(), title()].join()); if (i < n) w.document.activeElement.click(); }
+    eq(new Set(seen).size, n, 'a page comes twice:'); eq(w.document.activeElement.dataset.key, 'tour-end'); key('tour-back').click(); ok($('tour').textContent.startsWith(`Tour ${n - 1} `), 'back'); eq([J({ ...w.makeCaseFile().case, step: '' }), w.app.dirty], [before, false]);
+    key('tour-end').click(); ok($('tour').classList.contains('hidden') && w.document.activeElement.id === 'view-title', 'end'); w.startTour(); $('new-case').click(); ok($('tour').classList.contains('hidden'), 'stays after New');
+    start(); w.setField('notes', 'x'); w.startTour(); ok(isOpen('warning-modal'), 'did not ask'); w.closeDialog('warning-modal'); eq(get("field('notes')"), 'x');
+});
+test('tour: what it says is true for the example', () => {
+    w.openExample(); const pb = w.app.playbooks.get(S).item, given = id => w.readAnswer(pb, id); ok(given('mfa').given.evidence, 'mfa'); ok(given('others').answer.absence && given('others').given.covered, 'others'); eq(given('tokens').answer.id, 'unknown'); ok(given('stakes').answer.urgent?.length, 'stakes');
+    eq(get('TOUR.filter(t => t.step).map(t => t.step)').filter(id => !pb.steps[id]), []);
+});
+
+// --- Security rules (ECOSYSTEM.md sections 2 and 3) ---
+const BAD = '<img src=x onerror="window.hacked=1">';
+const code = () => all('script[src^="./js/"]').map(s => readFile('.' + s.getAttribute('src'))).join('\n');
+test('security: only the toast writes markup, and it escapes', () => {
+    eq(code().match(/\.(?:innerHTML|outerHTML)\s*\+?=|insertAdjacentHTML|document\.write|createContextualFragment|srcdoc|new Function|\beval\(/g), ['.innerHTML =']); w.showToast(BAD, 'error'); eq(all('.toast img').length, 0); ok(toasts().at(-1).includes('<img'), 'text');
+});
+test('security: only this app\'s keys and the shared one are written', async () => {
+    await load(SAVED); start(); w.toggleFavorite(G); w.setSuite('theme', 'dark'); w.openSettings(); w.setAddress('totalhunt', '../x/'); await w.generateBackup(); importText({ customPlaybooks: [small('n')] }, 'addItems'); eq(Object.keys(localStorage).filter(k => !/^(totaltriage_|totalsuite_settings$)/.test(k)), []);
+    eq(Object.keys(stored('settings')).sort(), ['huntUrl', 'schemaVersion', 'teach', 'unbackedCustom']); eq(code().match(/sessionStorage|indexedDB|document\.cookie|caches\./g), null);
+});
+test('security: a custom playbook is only text, on every page', async () => {
+    const p = small('bad', { title: BAD, about: BAD }); Object.values(p.steps).forEach(s => { Object.assign(s, { title: BAD, ask: BAD, why: BAD, how: [BAD], traps: [BAD], vendor: [BAD], tools: [{ app: 'totalhunt', recipe: 'custom.x', label: BAD, use: ['ip'], lookFor: BAD }] }); s.answers.forEach(a => { a.label = BAD; }); }); p.outcomes.malicious.actions = [{ id: 'x', text: BAD, note: BAD }]; p.containment = { preserve: [{ id: 'y', text: BAD, destroys: BAD }], contain: [] };
+    await load({ totaltriage_custom_playbooks: [p] }); eq(get('app.customPlaybooks.length'), 1); key('open:custom.bad').click(); say('yes', BAD); w.setOutcome('malicious'); w.toggleUrgent(true); VIEWS.forEach(v => { w.setView(v); eq(all('img').length, 0, v); }); w.openSettings(); eq([all('img').length, w.hacked], [0, undefined]);
+    ['javascript:alert(1)', 'http://example.com', 'data:text/html,x'].forEach(u => ok(why(small('x', { sources: [u] })).includes('sources must be https'), u));
+});
+test('security: stored settings are checked like a file', async () => {
+    await load({ totaltriage_settings: { schemaVersion: 1, teach: 'no', huntUrl: 'a\u202eb', osintUrl: { a: 1 }, constructor: 'x', extra: 1 }, totaltriage_favorites: ['<b>', G] }); eq([get('app.settings'), get('app.favorites')], [{ teach: true, unbackedCustom: false }, [G]]); ok(toasts().some(t => t.includes('invalid')), 'silent');
+});
+test('security: using every page loads nothing from outside, and the policy never had to step in', async () => {
+    let blocked = []; w.document.addEventListener('securitypolicyviolation', e => blocked.push(e.blockedURI)); fullCase(); VIEWS.forEach(v => w.setView(v)); w.openSettings(); await sleep(50); eq(blocked, []);
+    const home = w.location.href.replace(/index\.html.*$/, ''); eq(w.performance.getEntriesByType('resource').map(r => r.name).filter(n => !n.startsWith(home) && !n.startsWith('data:') && !n.startsWith('blob:')), []); eq(all('img, iframe, object, embed, form, base').length, 0);
+});
+// Each rule, and the test that covers it. A renamed or removed test fails here.
+const SECURITY_RULES = {
+    'case data never in a URL or localStorage': 'case data never reaches localStorage or the address', 'deep links: known IDs only': 'deep link: opens a playbook', 'handoff: only after a click and ready, public ID in the address': 'send: a tool step opens its recipe',
+    'handoff: one packet, then the opener is dropped': 'handoff: from disk, the opened app says ready', 'handoff: origin and source': 'handoff: a wrong origin or another window is ignored', 'handoff: own origin on http(s)': 'handoff: on http(s)', 'handoff: time limit': 'handoff: with no opener nothing listens',
+    'handoff: shown before Use': 'packet: values are shown, nothing is added before Use', 'packet: size, version, sender': 'packet: a bad packet is refused whole', 'packet: values, types, verdicts': 'packet: each bad entity is refused', 'sibling address checked each time': 'send: the address is checked',
+    'content security policy': 'CSP is set', 'no network code': 'files: relative, lowercase paths', 'no requests': 'security: using every page loads nothing', 'escaping': 'security: only the toast writes markup', 'escaping: case text': 'export: hostile text on the page is text', 'storage keys': 'security: only this app', 'storage is untrusted: items': 'stored custom items that are not valid', 'storage is untrusted: settings': 'security: stored settings', 'storage is untrusted: suite': 'suite: bad stored value',
+    'reset by name': 'Reset Site: deletes', 'field attributes': 'a11y: fields that can hold case data', 'outbound tabs': 'security: tabs open through openExternal', 'case file': 'case file: hostile content is dropped', 'case file: size, app, version': 'case file: wrong files are refused', 'backup': 'import: wrong files are refused', 'data file is never run': 'import: every data file pastes into Restore', 'no case data in a backup': 'backup: a generated backup',
+    'custom playbook': 'security: a custom playbook is only text', 'custom playbook: structure': 'playbook check:', 'template': 'templates: hostile text in a template', 'export: Markdown': 'export: hostile text stays inert', 'export: plain text': 'export: plain text from a log', 'export: hidden characters': 'export: hidden characters', 'export: defang': 'export: defang follows', 'secrets: export': 'export: secrets are removed', 'secrets: flagged': 'secrets: every free text field', 'secrets: print': 'print: the whole record',
+    'files are not encrypted': 'case file: Save makes a download', 'AI: no real value': 'AI: the example goes out', 'AI: fence': 'AI: the fence has a random ID', 'AI answer: only text': 'AI answer: it is plain text', 'AI answer: never into an address': 'AI answer: labels become real values', 'tools act only from disk': 'tools: the screenshot page'
+};
+test('security: every rule has a test', () => { eq(Object.entries(SECURITY_RULES).filter(([, name]) => !tests.some(([n]) => n.startsWith(name))), []); });
+
+// --- Release files ---
+test('release: social tags, sitemap, robots, license, and changelog are there and agree', () => {
+    const site = 'https://jhatzimalis.github.io/TotalTriage/', meta = n => w.document.querySelector(`meta[property="${n}"], meta[name="${n}"]`)?.content; eq([meta('og:url'), meta('og:image'), meta('twitter:image'), meta('twitter:card')], [site, site + 'social.png', site + 'social.png', 'summary_large_image']);
+    ok(readFile('../sitemap.xml').includes(`<loc>${site}</loc>`) && readFile('../robots.txt').includes(site + 'sitemap.xml'), 'addresses'); ok(readFile('../LICENSE').includes('Elastic License 2.0'), 'license'); ok(/^## \d+\.\d+\.\d+ - \d{4}-\d{2}-\d{2}$/m.test(readFile('../CHANGELOG.md')), 'changelog');
+});
+const jsonBlocks = text => [...text.replace(/\r/g, '').matchAll(/```json\n([\s\S]*?)```/g)].map(m => m[1]);
+test('release: the examples in the README, and in the notes next to this repo, can be added as they are', () => {
+    let notes = ''; try { notes = readFile('../../_local/notes/ADDING-CONTENT.md'); } catch (e) { /* only the owner has it */ }
+    const blocks = [...jsonBlocks(readFile('../README.md')), ...jsonBlocks(notes)].filter(b => /"customPlaybooks": \[\{|"customReportTemplates": \[\{/.test(b)); ok(blocks.length >= (notes ? 4 : 2), 'only ' + blocks.length);
+    blocks.forEach(b => { importText(b, 'addItems'); eq(errors(), [], b.slice(0, 60)); if (isOpen('warning-modal')) confirmIt(); }); ok(get('app.customPlaybooks.length') && get('app.customReportTemplates.length'), 'nothing added');
+});
 
 // --- Colors ---
 function parseColor(c) {
@@ -1219,7 +1310,7 @@ function checkContrast(root, label) {
     return count;
 }
 
-const COLOR_STATES = { ...Object.fromEntries(VIEWS.map(v => [v, () => w.setView(v)])), urgent: () => { w.setView('step'); w.toggleUrgent(true); key('step:history').click(); key('answer:none').click(); ['success', 'error', 'warning'].forEach(t => w.showToast('Text', t)); }, settings: () => importText({ customPlaybooks: [small('z'), { id: 'x' }] }, 'addItems'), warning: () => DIALOGS['warning-modal'](), guide: () => DIALOGS['guide-modal']() };
+const COLOR_STATES = { ...Object.fromEntries(VIEWS.map(v => [v, () => w.setView(v)])), urgent: () => { w.setView('step'); w.toggleUrgent(true); key('step:history').click(); key('answer:none').click(); ['success', 'error', 'warning'].forEach(t => w.showToast('Text', t)); }, settings: () => importText({ customPlaybooks: [small('z'), { id: 'x' }] }, 'addItems'), warning: () => DIALOGS['warning-modal'](), guide: () => DIALOGS['guide-modal'](), tour: () => { w.app.dirty = false; w.app.edited = null; w.startTour(); } };
 Object.entries(COLOR_STATES).forEach(([name, open]) => test(`contrast: text is at least 4.5:1 in both themes and six accents (${name})`, async () => {
     await busy(); const style = w.document.createElement('style'); style.textContent = '* { transition: none !important; animation: none !important; }'; w.document.head.append(style); open();
     for (const theme of ['dark', 'light']) for (const accent of ['blue', 'teal', 'violet', 'amber', 'rose', 'green']) { w.setSuite('theme', theme); w.setSuite('accent', accent); all('.toast').forEach(t => t.classList.add('visible')); ok(checkContrast(w.document.body, `${theme} ${accent}`) > 15, 'too little text checked'); }

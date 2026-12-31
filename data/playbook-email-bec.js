@@ -7,7 +7,7 @@ totaltriageData('playbook-email-bec', {
       "id": "email.bec",
       "title": "Payment fraud by email (BEC)",
       "about": "A false invoice, changed bank details, a request in the name of a director, or a salary redirect. Often called business email compromise.",
-      "version": 2,
+      "version": 3,
       "reviewed": "2026-12-31",
       "match": {
         "words": [
@@ -504,8 +504,8 @@ totaltriageData('playbook-email-bec', {
         "contain": [
           { "id": "call-bank", "text": "Money was sent: have the finance team call your bank now, and ask for a recall. Report it to the police." },
           { "id": "stop-payments", "text": "Stop all payments to the new account, and set the bank details back to the ones that were confirmed." },
-          { "id": "safe-phone", "text": "Talk by phone or in person, also with the partner. The attacker may read the mail on either side." },
-          { "id": "lock-mailbox", "text": "A mailbox of yours shows signs: disable the account or revoke its sessions, reset the password, and check MFA methods, app consents, rules, and forwarding. One of these alone can leave the attacker in." },
+          { "id": "safe-phone", "text": "Talk by phone or in person, also with the partner.", "note": "The attacker may read the mail on either side." },
+          { "id": "lock-mailbox", "text": "A mailbox of yours shows signs: disable the account or revoke its sessions, reset the password, and check MFA methods, app consents, rules, and forwarding.", "note": "One of these alone can leave the attacker in." },
           { "id": "block-domain", "text": "Block the false domain and address, for mail in both directions." }
         ]
       },
@@ -516,7 +516,7 @@ totaltriageData('playbook-email-bec', {
             { "id": "callback-rule", "text": "Ask the finance team for a fixed rule: every change of bank details is confirmed by a call to a known number." },
             { "id": "two-people", "text": "Ask for a second approval for new accounts and large payments." },
             { "id": "report-domain", "text": "Report the look-alike domain to its registrar." },
-            { "id": "support-victim", "text": "Support the person who was deceived. Blame teaches others to stay silent." }
+            { "id": "support-victim", "text": "Support the person who was deceived.", "note": "Blame teaches others to stay silent." }
           ]
         },
         "benign": {

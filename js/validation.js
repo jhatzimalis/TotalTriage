@@ -155,6 +155,7 @@ function cleanActions(v, seen, fail, field) {
         if(seen.has(a.id)) fail(`${field}: the id "${a.id}" is repeated in this playbook`);
         seen.add(a.id);
         const res = { id: a.id, text: cleanText(a.text, LIMITS.text, fail, `${field} "${a.id}" text`, true) };
+        if(a.note !== undefined) res.note = cleanText(a.note, LIMITS.text, fail, `${field} "${a.id}" note`); // advice: on the page, not in a record
         if(a.destroys !== undefined) res.destroys = cleanText(a.destroys, 300, fail, `${field} "${a.id}" destroys`, true);
         return res;
     });

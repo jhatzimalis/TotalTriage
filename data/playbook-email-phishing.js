@@ -7,7 +7,7 @@ totaltriageData('playbook-email-phishing', {
       "id": "email.phishing",
       "title": "Phishing message",
       "about": "A reported or detected message with a harmful link, QR code, file, or request, or a click on one.",
-      "version": 2,
+      "version": 3,
       "reviewed": "2026-12-31",
       "match": {
         "words": [
@@ -550,14 +550,14 @@ totaltriageData('playbook-email-phishing', {
       "containment": {
         "preserve": [
           { "id": "save-original", "text": "Save one original message with its full headers, before any copy is taken out." },
-          { "id": "save-page", "text": "Save a picture of the page behind the link, and note its address and the time. These pages disappear within hours." },
+          { "id": "save-page", "text": "Save a picture of the page behind the link, and note its address and the time.", "note": "These pages disappear within hours." },
           { "id": "save-clicks", "text": "Export the delivery and click logs for all recipients." }
         ],
         "contain": [
           { "id": "take-out-mail", "text": "Take every delivered copy out of the mailboxes, with the variants.", "destroys": "The copies are evidence. Save one original first." },
-          { "id": "block-link", "text": "Block the link domain, the sender, and the file. Check first that it is not a shared service that others need." },
-          { "id": "secure-account", "text": "Anyone who typed a password, entered a code, or approved a prompt: revoke the sessions, reset the password, and check MFA methods, app consents, and inbox rules. One of these alone can leave the attacker in." },
-          { "id": "isolate-computer", "text": "Anyone who ran something: isolate the computer from the network, and leave it powered on. For a server, agree on it with the owner first." },
+          { "id": "block-link", "text": "Block the link domain, the sender, and the file.", "note": "Check first that it is not a shared service that others need." },
+          { "id": "secure-account", "text": "Anyone who typed a password, entered a code, or approved a prompt: revoke the sessions, reset the password, and check MFA methods, app consents, and inbox rules.", "note": "One of these alone can leave the attacker in." },
+          { "id": "isolate-computer", "text": "Anyone who ran something: isolate the computer from the network, and leave it powered on.", "note": "For a server, agree on it with the owner first." },
           { "id": "warn-users", "text": "Warn the recipients through another channel than mail, and tell them what to do if they clicked." }
         ]
       },
@@ -571,7 +571,7 @@ totaltriageData('playbook-email-phishing', {
           "actions": [
             { "id": "report-phish", "text": "Report the message and the page to your mail provider and to the company that was copied." },
             { "id": "watch-clickers", "text": "Watch the accounts of everyone who clicked for at least two weeks." },
-            { "id": "thank-reporter", "text": "Thank the person who reported it. Reports are your fastest detection." },
+            { "id": "thank-reporter", "text": "Thank the person who reported it.", "note": "Reports are your fastest detection." },
             { "id": "close-gap", "text": "Find out why the filter let it through, and correct the rule or the exception." }
           ]
         },
@@ -586,7 +586,7 @@ totaltriageData('playbook-email-phishing', {
           "needs": ["trigger", "message", "sender", "content", "artifact"],
           "actions": [
             { "id": "release", "text": "Release the message if it was held, and tell the recipient." },
-            { "id": "tune-filter", "text": "Send the owner of the filter this message, and the exact condition that was wrong. Avoid an exception for a whole domain." }
+            { "id": "tune-filter", "text": "Send the owner of the filter this message, and the exact condition that was wrong.", "note": "Avoid an exception for a whole domain." }
           ]
         },
         "inconclusive": {

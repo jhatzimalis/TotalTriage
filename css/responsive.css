@@ -8,11 +8,10 @@
 }
 @media (max-width: 600px) {
     .view { padding: 12px 12px 32px; }
-    .urgent { margin: 10px 10px 0; }
+    .urgent, .handoff-note { margin: 10px 10px 0; }
     .case-bar { padding: 6px 10px; }
     .tabs button { padding: 0 9px; }
-    .check-row { flex-wrap: wrap; }
-    .check-row .form-select { width: 100%; }
+    .check-answer .form-select { width: 100%; }
     .action-row { flex-direction: column; gap: 6px; align-items: stretch; }
     .action-row .form-select { width: 100%; }
 }
@@ -33,14 +32,26 @@
     *, *::before, *::after { transition: none !important; animation: none !important; }
 }
 
+/* === CSS: Forced Colors === */
+/* Windows contrast themes drop backgrounds and shadows, which show what is chosen. */
+@media (forced-colors: active) {
+    [aria-pressed="true"], [aria-current] { outline: 3px solid Highlight; outline-offset: -3px; }
+    .done > .mark, .gap > .mark { border-width: 3px; }
+    .toggle-slider { border: 1px solid ButtonText; }
+    input:checked + .toggle-slider { forced-color-adjust: none; background-color: Highlight; }
+}
+
 /* === CSS: Print === */
 /* Prints the page in the middle, black on white. */
 @media print {
-    header, .case-bar, .pane-tabs, .pane-left, .pane-right, .urgent, .modal-overlay, .toast-container, .no-print { display: none !important; }
+    header, .case-bar, .pane-tabs, .pane-left, .pane-right, .urgent, .handoff-note, .modal-overlay, .toast-container, .no-print { display: none !important; }
     body, body.theme-light { --bg-body: white; --bg-panel: white; --text-main: black; --text-muted: #333; --border: #999; --accent-line: black; display: block; height: auto; overflow: visible; }
     main { display: block; overflow: visible; }
     main .pane-center { display: block !important; overflow: visible; }
     .view { max-width: none; padding: 0; }
+    .print-only { display: block; margin: 3px 0; }
+    .view[data-view="record"] > :not(#print-record) { display: none; }
+    #print-record { margin: 0; font: 9pt/1.45 Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
     .link-btn { color: black; }
     .check-row, .action-row { break-inside: avoid; }
 }

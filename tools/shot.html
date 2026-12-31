@@ -60,11 +60,13 @@ frame.onload = () => {
     if (state === 'ai') run(`openExample(); app.ai.environment = 'Example SIEM: sign-in log, 90 days'; app.ai.answer = '> user=USER_1 ip=IP_2 app="Webmail" result=success\\nASSUMPTION: IP_2 is not a VPN. See https://evil.example/?u=USER_1\\nSigninLogs | where User == "USER_1" | outputlookup x.csv'; app.case.aiStatements.push({ text: 'IP 203.0.113.77 belongs to a hosting company', confirmed: false, evidence: '', at: now() }); setView('ai');`);
     if (state === 'packet') run(`goToStep('ongoing'); receivePacket({ app: 'total', v: 1, kind: 'handoff', from: 'totalosint', note: 'Two sources agree', entities: [{ type: 'ip', sub: 'IPv4', value: '192.0.2.99', verdict: 'Malicious', note: 'Scanner' }, { type: 'domain', sub: 'Domain', value: 'login.example.net' }, { type: 'registry', value: 'x' }] });`);
     if (state === 'sent') run(`openExample(); goToStep('others'); handoffNote('TotalHunt did not answer, so nothing was sent. It may be missing, or a version that cannot receive yet.', 'TotalHunt', makePacket([], ''));`);
+    if (state === 'tour') run(`app.dirty = false; startTour(); showTour(${(parseInt(q.get('stop'), 10) || 1) - 1});`);
     if (state === 'case') run(`goToStep('ongoing'); setTab('case');`);
     if (state === 'path') run(`goToStep('ongoing'); setTab('path');`);
     if (state === 'settings') run(`applyImport({ customPlaybooks: [JSON.parse(copyAsCustomText('customPlaybooks', currentPlaybook())).customPlaybooks[0]] }, true); openSettings();`);
     if (state === 'warning') run(`openSettings(); confirmResetSite();`);
     if (state === 'guide') run(`openDialog('guide-modal');`);
+    if (q.get('teach') === '0') run(`app.settings.teach = false; renderView();`);
     if (q.get('format')) run(`app.exports.format = '${q.get('format') === 'text' ? 'text' : 'markdown'}'; renderView();`);
     if (q.get('to')) w.document.querySelector(q.get('to')).scrollIntoView({ block: 'start' });
 };

@@ -7,7 +7,7 @@ totaltriageData('playbook-endpoint-ransomware', {
       "id": "endpoint.ransomware",
       "title": "Ransomware",
       "about": "Encrypted files, a ransom note, or the steps just before it, such as deleted shadow copies and stopped security tools.",
-      "version": 2,
+      "version": 3,
       "reviewed": "2026-12-31",
       "match": {
         "words": [
@@ -575,15 +575,15 @@ totaltriageData('playbook-endpoint-ransomware', {
           { "id": "photo-note", "text": "Take a picture of the screen with the note, and write down the time in UTC." },
           { "id": "image-hosts", "text": "Take memory and a disk image from the source and from a few typical hosts, before any restart or rebuild." },
           { "id": "export-logs", "text": "Export firewall, VPN, sign-in, and endpoint logs, before they are overwritten." },
-          { "id": "keep-files", "text": "Keep some encrypted files and the program that did it. Do not delete the only copy of encrypted data." }
+          { "id": "keep-files", "text": "Keep some encrypted files and the program that did it.", "note": "Do not delete the only copy of encrypted data." }
         ],
         "contain": [
-          { "id": "phone-lead", "text": "Call the incident lead. Use the phone, not the mail or chat of the company." },
-          { "id": "cut-hosts", "text": "Isolate all affected hosts together, and leave them powered on. If many are hit, cut the network at the switch." },
+          { "id": "phone-lead", "text": "Call the incident lead.", "note": "Use the phone, not the mail or chat of the company." },
+          { "id": "cut-hosts", "text": "Isolate all affected hosts together, and leave them powered on.", "note": "If many are hit, cut the network at the switch." },
           { "id": "cut-backups", "text": "Take the backup system off the network, and stop automatic jobs. Pause cloud synchronization." },
           { "id": "save-dc", "text": "With the incident lead: take at least one healthy domain controller off the network, so that a clean copy survives." },
           { "id": "cut-remote-access", "text": "Close VPN, remote access tools, and links to other sites, until the way in is known." },
-          { "id": "disable-admins", "text": "Disable the accounts that the attacker used, and administrator accounts that are not needed now. Keep a tested emergency account." },
+          { "id": "disable-admins", "text": "Disable the accounts that the attacker used, and administrator accounts that are not needed now.", "note": "Keep a tested emergency account." },
           { "id": "power-down", "text": "Power down a device only if it cannot be disconnected in any other way.", "destroys": "Everything in memory is lost, including keys and running malware." }
         ]
       },
@@ -592,7 +592,7 @@ totaltriageData('playbook-endpoint-ransomware', {
           "needs": ["trigger", "ongoing", "real", "lead", "isolated", "core", "backups", "size", "source", "evidence", "variant", "theft", "entry", "accounts", "foothold", "restore", "after"],
           "actions": [
             { "id": "tell-authorities", "text": "Ask legal which authorities, customers, and partners have to be told, and by when." },
-            { "id": "tell-police", "text": "Report it to the police and the national cyber security office. They may know a decryption tool." },
+            { "id": "tell-police", "text": "Report it to the police and the national cyber security office.", "note": "They may know a decryption tool." },
             { "id": "rebuild-systems", "text": "Rebuild affected systems from trusted images, in the order of the business.", "destroys": "All evidence on the disk is lost. Save what you need first." },
             { "id": "reset-all", "text": "Reset the passwords in the order of the identity team: administrators, service accounts, then everyone." },
             { "id": "offline-backups", "text": "Ask for backups that no domain account can delete, and for regular restore tests." }
@@ -602,7 +602,7 @@ totaltriageData('playbook-endpoint-ransomware', {
           "needs": ["trigger", "real", "planned"],
           "actions": [
             { "id": "announce-job", "text": "Ask the owner to announce such jobs, with host, account, and time." },
-            { "id": "narrow-job", "text": "If it repeats, request an exception for this exact program, account, and host, with an end date. Never for a whole server." }
+            { "id": "narrow-job", "text": "If it repeats, request an exception for this exact program, account, and host, with an end date.", "note": "Never for a whole server." }
           ]
         },
         "false-positive": {
