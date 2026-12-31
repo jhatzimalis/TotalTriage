@@ -24,7 +24,8 @@ function setupListeners() {
     byId('timeline-text').addEventListener('keydown', e => { if(e.key === 'Enter' && !e.isComposing && !e.ctrlKey && !e.metaKey) { e.preventDefault(); submitTimeline(); } });
     byId('own-text').addEventListener('keydown', e => { if(e.key === 'Enter' && !e.isComposing && !e.ctrlKey && !e.metaKey) { e.preventDefault(); submitOwnAction(); } });
     // The preview follows the escalation fields.
-    byId('view').addEventListener('input', () => refreshRecord());
+    byId('view').addEventListener('input', () => { refreshRecord(); scheduleIntake(); });
+    document.querySelector('main').addEventListener('input', e => { if(e.target.matches(SECRET_FIELDS)) flagSecret(e.target, true); });
     document.addEventListener('keydown', handleGlobalKey);
     window.addEventListener('hashchange', applyDeepLink);
     // The case is only in memory.

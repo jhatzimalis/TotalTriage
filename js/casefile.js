@@ -50,9 +50,9 @@ function cleanCase(raw) {
         // Without the playbook the IDs cannot be checked. They are kept as they are until it is restored.
         if(!playbook) missing.add(a.playbook);
         else if(!Object.hasOwn(playbook.steps, a.step) || !playbook.steps[a.step].answers.some(x => x.id === a.answer)) return skip('answer to a step or choice this playbook does not have');
-        const key = answerKey(a.playbook, a.step);
+        const ref = stepRef(a.playbook, a.step), key = answerKey(ref.playbook, ref.step);
         if(c.answers.has(key)) return skip('repeated answer');
-        c.answers.set(key, { playbook: a.playbook, step: a.step, answer: a.answer, basis: pick(a.basis, BASIS, 'basis') || 'seen', evidence: text(a.evidence, LIMITS.long, 'evidence text'), covered: a.covered === true, at: time(a.at) });
+        c.answers.set(key, { ...ref, answer: a.answer, basis: pick(a.basis, BASIS, 'basis') || 'seen', evidence: text(a.evidence, LIMITS.long, 'evidence text'), covered: a.covered === true, at: time(a.at) });
     });
     if(raw.fields !== undefined && !isObject(raw.fields)) skip('field');
     Object.keys(isObject(raw.fields) ? raw.fields : {}).forEach(id => {
@@ -130,12 +130,19 @@ function openCaseText(text) {
     let res;
     try { res = parseCaseFile(text); } catch(e) { return showToast(e.message, 'error'); }
     app.case = res.case;
+    app.intakeSkip.clear();
     app.dirty = false;
     app.exports = { format: '', defang: null, redact: true };
     app.urgentOpen = activeSigns().length > 0;
     setView(res.case.playbook ? 'step' : 'start');
     if(res.notes.length) showNotice('Case opened, with notes', res.notes);
     else showToast('Case opened.', 'success');
+}
+// The example goes through the same checks as a file. Its data is invented.
+function openExample() {
+    openCaseText(JSON.stringify(dataFiles['example-case'] ?? null));
+    toggleUrgent(false);
+    byId('view-title')?.focus({ preventScroll: true });
 }
 function pickCaseFile() { byId('case-file').click(); }
 async function readCaseFile(input) {
@@ -151,6 +158,7 @@ function startNewCase(playbook = '') {
     app.dirty = false;
     app.urgentOpen = false;
     app.exports = { format: '', defang: null, redact: true };
+    app.intakeSkip.clear();
     if(playbook) openPlaybook(playbook);
     app.dirty = false;
     setView(playbook ? 'step' : 'start');

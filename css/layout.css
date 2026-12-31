@@ -151,3 +151,15 @@ textarea.form-input { resize: vertical; min-height: 44px; line-height: 1.45; }
 .row-list .form-select { width: 84px; flex-shrink: 0; }
 .chip-x { background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 1rem; line-height: 1; min-width: 24px; height: 24px; border-radius: 50%; }
 .chip-x:hover { background: var(--bg-hover); color: var(--text-main); }
+
+/* === CSS: Alert Intake === */
+.intake-part > .field-hint { margin-bottom: 10px; }
+.view .found-list { list-style: none; margin: 6px 0 14px; padding: 0; max-height: 260px; overflow-y: auto; }
+.found-list li { padding: 5px 2px; border-top: 1px solid var(--border); }
+.found-list .check-label { align-items: center; }
+.found-list .check-label input { margin: 0; }
+.typed-row { display: flex; align-items: center; gap: 8px; }
+.typed-row .form-input { flex: 1; min-width: 0; }
+.secret-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; padding: 6px 10px; border: 1px solid var(--warning); border-left-width: 4px; border-radius: var(--radius); font-size: 0.8rem; line-height: 1.4; }
+.secret-note span { flex: 1 1 180px; min-width: 0; }
+.secret-tag { border-color: var(--warning); color: var(--text-main); }

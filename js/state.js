@@ -1,6 +1,6 @@
 // === JS: App State ===
 // Every file in data/ that index.html loads. A file that did not load is reported by name.
-const DATA_FILES = ['playbook-generic-alert', 'report-templates', 'defaults'];
+const DATA_FILES = ['playbook-generic-alert', 'playbook-identity-suspicious-signin', 'report-templates', 'example-case', 'defaults'];
 const START_PLAYBOOK = 'generic.alert';
 
 const LEVELS = { 1: 'Triage', 2: 'Investigate', 3: 'Deep dive' };
@@ -79,10 +79,11 @@ const app = {
     favorites: [],
     settings: { teach: true, unbackedCustom: false },
     suite: { theme: 'dark', accent: 'blue', defang: true },
-    view: 'start',         // start, step, checklist, conclude, record
+    view: 'start',         // start, intake, step, checklist, conclude, record
     tab: 'main',           // the pane a narrow screen shows: path, main, case
     urgentOpen: false,
     case: newCase(),
+    intakeSkip: new Set(),  // entity keys the user left out of the intake
     dirty: false,          // the case changed since it was last saved to a file
     // Choices for this export only.
     exports: { format: '', defang: null, redact: true }

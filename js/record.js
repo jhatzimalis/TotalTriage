@@ -141,7 +141,7 @@ const SECRETS = [
 ];
 function redactSecrets(text) {
     let count = 0;
-    SECRETS.forEach(([rx, replace]) => { text = text.replace(rx, (...args) => { count++; return replace(...args); }); });
+    SECRETS.forEach(([rx, replace]) => { text = text.replace(rx, (...args) => { const res = replace(...args); if(res !== args[0]) count++; return res; }); });
     return { text, count };
 }
 

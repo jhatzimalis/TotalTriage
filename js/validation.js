@@ -14,6 +14,12 @@ const isTemplateId = id => isCustomId(id) || (typeof id === 'string' && /^[a-z][
 const isRecipeId = id => isCustomId(id) || (typeof id === 'string' && id.length <= 64 && /^[a-z]+\.[a-z0-9-]+\.[a-z0-9-]+$/.test(id) && !id.startsWith('custom.'));
 const isKey = id => typeof id === 'string' && /^[a-z][a-z0-9-]{0,40}$/.test(id); // steps, answers, and actions
 
+// "playbook/step" as { playbook, step }, or null.
+function parseStepRef(ref) {
+    const [, playbook, step] = typeof ref === 'string' && ref.match(/^([^/]+)\/([^/]+)$/) || [];
+    return isPlaybookId(playbook) && isKey(step) ? { playbook, step } : null;
+}
+
 // === SHARED: isObject (TotalOSINT b804b65) ===
 const isObject = v => typeof v === 'object' && v !== null && !Array.isArray(v);
 // === END SHARED ===
@@ -128,6 +134,10 @@ function cleanStep(s, fail) {
         if(!Array.isArray(s.tools) || s.tools.length > 10) fail('tools must be a list of at most 10');
         res.tools = s.tools.map((t, i) => cleanTool(t, i, fail));
     }
+    if(s.sameAs !== undefined) {
+        if(!parseStepRef(s.sameAs)) fail('sameAs must be a playbook ID, a slash, and a step');
+        res.sameAs = s.sameAs;
+    }
     if(s.record === false) res.record = false; // a step about method: it is a finding only if evidence was written
     if(s.coverage !== undefined) res.coverage = cleanText(s.coverage, 300, fail, 'coverage', true);
     if(!Array.isArray(s.answers) || s.answers.length < 2 || s.answers.length > LIMITS.answers) fail(`answers must be a list of 2 to ${LIMITS.answers}`);
@@ -210,10 +220,22 @@ function cleanPlaybook(raw) {
     Object.keys(OUTCOMES).forEach(id => {
         const o = raw.outcomes[id];
         if(!isObject(o)) fail(`outcomes.${id} is missing`);
-        const needs = cleanList(o.needs, fail, `outcomes.${id}.needs`, LIMITS.steps, 41);
-        if(!needs.length) fail(`outcomes.${id}.needs must list at least one step`);
-        needs.forEach(s => { if(!Object.hasOwn(res.steps, s)) fail(`outcomes.${id}.needs names a step that does not exist: "${shown(s)}"`); });
-        res.outcomes[id] = { needs: [...new Set(needs)], actions: cleanActions(o.actions, seen, fail, `outcomes.${id}.actions`) };
+        const cleanNeeds = (v, field) => {
+            const needs = cleanList(v, fail, field, LIMITS.steps, 41);
+            if(!needs.length) fail(`${field} must list at least one step`);
+            needs.forEach(s => { if(!Object.hasOwn(res.steps, s)) fail(`${field} names a step that does not exist: "${shown(s)}"`); });
+            return [...new Set(needs)];
+        };
+        res.outcomes[id] = { needs: cleanNeeds(o.needs, `outcomes.${id}.needs`) };
+        if(o.branches !== undefined) {
+            if(!Array.isArray(o.branches) || o.branches.length > 10) fail(`outcomes.${id}.branches must be a list of at most 10`);
+            res.outcomes[id].branches = o.branches.map((b, i) => {
+                const field = `outcomes.${id}.branches ${i + 1}`;
+                if(!isObject(b) || !isKey(b.step) || !Object.hasOwn(res.steps, b.step)) fail(`${field}: step names a step that does not exist`);
+                return { step: b.step, needs: cleanNeeds(b.needs, `${field} needs`) };
+            });
+        }
+        res.outcomes[id].actions = cleanActions(o.actions, seen, fail, `outcomes.${id}.actions`);
     });
     return res;
 }

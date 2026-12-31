@@ -82,7 +82,11 @@ const type = (el, text) => { el.value = text; el.dispatchEvent(new w.Event('inpu
 const pickIn = (el, value) => { el.value = value; el.dispatchEvent(new w.Event('change', { bubbles: true })); eq(el.value, value, 'no such choice:'); };
 const title = () => $('view-title').textContent;
 const step = () => w.app.case.step;
-const start = () => { key('start-alert').click(); };
+const S = 'identity.suspicious-signin';
+const intake = (texts = {}) => { if (w.app.case.playbook) w.startNewCase(); key('start-alert').click(); Object.entries(texts).forEach(([id, text]) => type($('f-' + id), text)); w.refreshIntake(); };
+const start = () => { intake(); key('use:generic.alert').click(); };
+const suggestions = () => all('#intake-suggest .playbook-open').map(b => [b.dataset.key.slice(4), b.querySelector('.field-hint').textContent]);
+const values = () => get('[...app.case.entities.values()].map(e => e.value)');
 // Answers the open step on the page, writes evidence, and goes on.
 function say(answer, evidence = '', covered = false) {
     key('answer:' + answer).click();
@@ -165,6 +169,8 @@ test('playbooks: every built-in one passes its own check, and nothing is lost', 
             (s.tools || []).forEach(t => t.recipe && ok(RECIPES.includes(t.recipe), `${id}: recipe ${t.recipe}`));
             s.answers.forEach(a => { ok(a.id === 'unknown' || a.finding, `${id} ${a.id}: no finding`); if (/^playbook:/.test(a.go)) ok(PLAYBOOK_IDS.includes(a.go.slice(9)) && a.else, `${id} ${a.id}: ${a.go}`); });
         });
+        // A shared step really is shared: the other one exists, with the same answers and the same meaning.
+        Object.entries(p.steps).filter(([, s]) => s.sameAs).forEach(([id, s]) => { const [pb, st] = s.sameAs.split('/'), other = w.app.playbooks.get(pb).item.steps[st], sum = x => x.answers.map(a => [a.id, !!a.absence, !!a.assumption, a.urgent || []]); eq(sum(clean.steps[id]), sum(other), id); eq([s.record, s.coverage], [other.record, other.coverage], id); eq(w.stepRef(p.id, id), { playbook: pb, step: st }); });
         OUTCOME_IDS.forEach(o => ok(p.outcomes[o].actions.length, o + ': no actions'));
         // An action that starts with a destructive word must say what it destroys.
         const acts = [...p.containment.preserve, ...p.containment.contain, ...OUTCOME_IDS.flatMap(o => p.outcomes[o].actions)];
@@ -199,6 +205,9 @@ const BROKEN = {
     'bad recipe': [p => { p.steps.a.tools = [{ app: 'totalhunt', recipe: 'x" onclick="', lookFor: 'x' }]; }, 'step "a": tools 1 recipe is not a recipe ID'],
     'bad source': [p => { p.sources = ['javascript:alert(1)']; }, 'sources must be https addresses'],
     'repeated action': [p => { p.outcomes.benign.actions = [{ id: 'x', text: 'X' }, { id: 'x', text: 'Y' }]; }, 'the id "x" is repeated'],
+    'bad shared step': [p => { p.steps.a.sameAs = 'generic.alert'; }, 'step "a": sameAs must be'],
+    'bad branch': [p => { p.outcomes.benign.branches = [{ step: 'constructor', needs: ['a'] }]; }, 'outcomes.benign.branches 1: step names a step that does not exist'],
+    'branch without checks': [p => { p.outcomes.benign.branches = [{ step: 'b', needs: [] }]; }, 'outcomes.benign.branches 1 needs must list'],
     'bad id': [p => { p.id = 'custom.A B'; }, 'id must be area.subject']
 };
 Object.entries(BROKEN).forEach(([name, [change, message]]) => test(`playbook check: ${name} is refused, and the message names the place`, () => {
@@ -240,7 +249,7 @@ test('engine: every answer of every step leads on, to an outcome, or to another 
     })));
 });
 test('engine: a playbook that is not in this copy uses the else step, and one that is opens with the answers kept', async () => {
-    start(); key('step:type').click(); key('answer:signin').click();
+    start(); key('step:type').click(); key('answer:email').click();
     ok(all('.given')[0].textContent.includes('no specific playbook') && key('next').textContent.includes('Next: External indicators'), key('next').textContent);
     const other = small('two'); const first = small('one'); first.steps.a.answers[0].go = 'playbook:custom.two';
     await load({ totaltriage_custom_playbooks: [first, other] });
@@ -413,6 +422,96 @@ test('record: a step about method is a finding only when evidence was written, a
     start(); key('step:type').click(); key('answer:process').click(); ok(!record().includes('Kind of activity'), 'noise'); type($('evidence'), 'powershell.exe'); ok(record().includes('Evidence: powershell.exe'), 'evidence lost'); type($('evidence'), ''); key('answer:unknown').click(); ok(section(record(), 'Gaps and skipped checks').includes('Kind of activity'), 'gap lost');
 });
 
+// --- Alert intake ---
+const SIGNIN_ALERT = { alertTitle: 'Impossible travel for one user', alertSource: 'Example Identity', behavior: 'See https://docs.example.com/rule', rawEvent: 'user=jane@example.com ip=198[.]51[.]100[.]7 result=success' };
+test('intake: the five parts go into the case, and the first step shows the same text', () => {
+    intake({ ...SIGNIN_ALERT, logic: 'Two countries' }); eq(title(), 'What does the alert say?'); eq(all('.intake-part h3').map(x => x.textContent), ['1. Title', '2. Description', '3. Logic', '4. Output', '5. Entities']);
+    key('use:' + S).click(); eq([step(), $('f-alertTitle').value, $('f-logic').value], ['trigger', SIGNIN_ALERT.alertTitle, 'Two countries']); ok(record().includes('Two countries'), 'record');
+    all('#view-tabs button').find(b => b.dataset.view === 'intake').click(); eq($('f-rawEvent').value, SIGNIN_ALERT.rawEvent, 'back to the intake:');
+});
+test('intake: indicators are found while typing, shown defanged, and only ticked ones are added, with real values', async () => {
+    intake(); type($('f-rawEvent'), SIGNIN_ALERT.rawEvent + ' then 198.51.100.7, 192.0.2.9'); await sleep(300);
+    eq(all('.found-list .entity-value').map(x => x.textContent), ['jane[@]example[.]com', '198[.]51[.]100[.]7', '192[.]0[.]2[.]9']); ok(!all('.found-list')[0].textContent.includes('docs'), 'description');
+    const box = key('found:ip\n192.0.2.9'); box.focus(); box.click(); eq(w.document.activeElement.dataset.key, 'found:ip\n192.0.2.9'); type($('f-logic'), 'x'); w.refreshIntake(); eq(key('found:ip\n192.0.2.9').checked, false, 'forgot the choice:');
+    key('use:generic.alert').click(); eq(values(), ['jane@example.com', '198.51.100.7']);
+});
+test('intake: the addresses in the description are not taken for entities', () => { intake(SIGNIN_ALERT); eq(all('.found-list .entity-value').length, 2); key('use:generic.alert').click(); ok(!values().some(v => v.includes('docs')), J(values())); });
+test('intake: users and hosts are typed by hand, and a value that is not a name stops with a message', () => {
+    intake(); type($('intake-user'), 'CORP\\bob, jane@example.com'); key('intake-add-user').click(); eq([values(), $('intake-user').value], [['CORP\\bob', 'jane@example.com'], '']); ok($('intake-have').textContent.includes('CORP\\bob'), 'not shown');
+    type($('intake-host'), 'WS-042'); $('intake-host').focus(); press('Enter'); eq(values().length, 3); type($('intake-host'), 'WS-043'); key('use:generic.alert').click(); eq([values()[3], w.app.view], ['WS-043', 'step'], 'typed but not added:');
+    w.setView('intake'); type($('intake-host'), '192.0.2.1'); key('use:generic.alert').click(); eq(w.app.view, 'intake'); ok($('intake-host-problem').textContent.includes('not a host'), 'silent'); eq($('intake-host').value, '192.0.2.1');
+});
+test('suggestions: the words that match are named with their place, and a general one is always offered', () => {
+    intake(); eq(suggestions(), [[G, 'Why: no specific playbook matches the text so far, and this one fits every alert.']]);
+    intake(SIGNIN_ALERT); const list = suggestions(); eq(list.map(x => x[0]), [S, G]); eq(list[0][1], 'Why: "impossible travel" in the title; the alert names: IP address.');
+    intake({ alertTitle: 'Malware found', rawEvent: 'design-ins loginserver assign in 192.0.2.1' }); eq(suggestions().map(x => x[0]), [G], 'parts of words, or entities alone:');
+    intake({ rawEvent: 'SIGN_IN failed' }); eq(suggestions()[0], [S, 'Why: "sign in" in the raw event.']);
+});
+test('suggestions: custom playbooks take part, the best place wins, and odd words are only text', async () => {
+    await load({ totaltriage_custom_playbooks: [small('one', { title: '<img src=x>', match: { words: ['.*', '(a+)+$', 'printer jam'], entities: ['ip'] } }), small('two', { match: { words: ['jam'] } })] });
+    intake({ alertTitle: 'Anything 192.0.2.1' }); eq(suggestions().map(x => x[0]), [G]); intake({ alertTitle: 'Jam', rawEvent: 'printer jam' }); eq(suggestions().map(x => x[0]), ['custom.two', 'custom.one', G]); eq(all('#intake-suggest img').length, 0); ok(all('#intake-suggest .tag').length === 2, 'not marked');
+});
+test('intake: hostile text stays text', () => { const v = '<img src=x onerror=window.top.hacked=1> http://evil.example.com/<b>'; intake({ alertTitle: v, rawEvent: v, logic: v }); eq(all('#view img, #view b b').length, 0); ok(!window.hacked, 'ran'); });
+test('secrets: flagged where they are typed, removed on request, and the flag goes away', () => {
+    intake(); const el = $('f-rawEvent'), note = () => el.nextElementSibling?.classList.contains('secret-note');
+    SECRET_TEXTS.forEach(v => { type(el, 'before ' + v + '\nafter'); ok(note(), 'not flagged: ' + v); el.nextElementSibling.querySelector('button').click(); ok(!el.value.includes('Hunter2xx') && el.value.startsWith('before') && !note(), v + ' -> ' + el.value); eq(get("field('rawEvent')"), el.value); });
+    type(el, 'The user reset the password.'); ok(!note(), 'false alarm'); type(el, SECRET_TEXTS[0]); ok($('announce').textContent.includes('secret'), 'not said'); w.renderView(); ok($('f-rawEvent').nextElementSibling.classList.contains('secret-note'), 'gone after a redraw');
+    ok(!localStorage.getItem('totaltriage_settings'), 'stored');
+});
+test('secrets: every free text field is watched, and an address with a token is marked', () => {
+    start(); key('answer:known').click(); ['evidence', 'case-notes', 'timeline-text', 'own-text', 'entity-input', 'f-logic'].forEach(id => { type($(id), SECRET_TEXTS[0]); ok($(id).nextElementSibling.classList.contains('secret-note'), id); });
+    w.submitOwnAction(); ok(!$('own-text').nextElementSibling.classList.contains('secret-note'), 'stays after it was added'); w.addEntities('https://a.example.com/x?access_token=Hunter2xx', 'detect'); w.renderEntities(); eq(all('.entity .secret-tag').length, 1);
+});
+
+// --- The sign-in playbook, and switching ---
+const signin = () => { intake(SIGNIN_ALERT); key('use:' + S).click(); };
+const skipUrgent = () => { if (!$('urgent').classList.contains('hidden')) key('urgent-close').click(); };
+const go = list => list.forEach(([a, e = 'Seen', c]) => { say(a, e, c); skipUrgent(); });
+const FIRST = [['known'], ['stopped'], ['none']];
+const SIGNIN_WALKS = {
+    'a stolen session': [[...FIRST, ['yes'], ['written'], ['token'], ['unusual', '30 days', true], ['none', 'SIEM', true], ['denied'], ['attacker'], ['data'], ['none', 'All', true], ['malicious'], ['page'], ['none', 'All', true], ['sensitive'], ['quiet', 'All', true]], 'malicious'],
+    'confirmed travel': [[...FIRST, ['yes'], ['written'], ['prompt'], ['explained'], ['none', 'SIEM', true], ['confirmed']], 'benign'],
+    'a wrong place': [[...FIRST, ['yes'], ['written'], ['resistant'], ['wrong-data']], 'false-positive'],
+    'a blocked spray': [[...FIRST, ['no'], ['password-right'], ['many'], ['none', 'All', true], ['stranger']], 'malicious'],
+    'an old password on a phone': [[...FIRST, ['no'], ['password-wrong'], ['one', 'All', true], ['own'], ['user']], 'benign']
+};
+Object.entries(SIGNIN_WALKS).forEach(([name, [answers, outcome]]) => test(`sign-in: ${name} ends as ${outcome}, with no check reported as skipped`, () => {
+    signin(); go(answers); eq([w.app.view, w.app.case.outcome], ['conclude', outcome]);
+    eq(get("caseGaps().filter(g => !['text', 'containment'].includes(g.kind)).map(g => g.label)"), ['Skipped: test of the opposite']); eq(all('.needs li:not(.done)').length, 0);
+}));
+test('sign-in: a success after the failures continues with the full investigation', () => { signin(); go([...FIRST, ['no'], ['password-right'], ['many']]); say('yes'); ok(!$('urgent').classList.contains('hidden'), 'no interrupt'); eq(step(), 'statement'); w.setOutcome('malicious'); ok(get("neededChecks('malicious').map(x => x.id)").includes('persistence'), 'short list'); });
+test('sign-in: "Can\'t tell" all the way ends as inconclusive, with every gap in the record', () => { signin(); for (let i = 0; i < 40 && w.app.view === 'step'; i++) say('unknown'); eq([w.app.view, w.app.case.outcome], ['conclude', 'inconclusive']); eq(gapKinds().filter(k => k === 'gap').length, 14); });
+test('sign-in: containment asks for sessions, password, and what was added', () => { signin(); w.toggleUrgent(true); const text = $('urgent').textContent; ['Revoke all sessions', 'Reset the password', 'Take out what the attacker added'].forEach(x => ok(text.includes(x), x)); });
+test('switching: from the general playbook, shared answers count at once, and all of it stays in both directions', () => {
+    intake(SIGNIN_ALERT); key('use:generic.alert').click(); say('known', 'Event 77'); say('stopped', 'Ended'); say('none', 'Standard user'); say('real', 'Raw read'); say('written'); say('none', 'SIEM', true); say('none', 'No ticket');
+    w.setField('notes', 'My note'); run("app.case.timeline.push({ at: '2026-12-30T09:15', text: 'Event A', recorded: now() });"); const before = [values(), get('app.case.timeline.length'), get('app.case.fields.size')];
+    key('answer:signin').click(); key('next').click();
+    eq([w.app.case.playbook, step()], [S, 'success'], 'asked again:'); eq([values(), get('app.case.timeline.length'), get('app.case.fields.size')], before); eq(get("stepState(currentPlaybook(), 'history')"), 'done');
+    const r = record(); ['Event 77', 'Standard user', 'Raw read', 'No ticket', 'My note', 'Event A'].forEach(x => eq(r.split(x).length, 2, x)); 
+    key('step:stakes').click(); key('answer:privileged').click(); skipUrgent(); key('trail:generic.alert').click(); eq([w.app.case.playbook, get("answerOf('generic.alert', 'stakes').answer"), get("answerOf('generic.alert', 'stakes').evidence")], [G, 'privileged', 'Standard user']);
+    key('step:stakes').click(); key('clear').click(); w.switchPlaybook(S); eq(get("stepState(currentPlaybook(), 'stakes')"), 'none');
+});
+test('switching: a playbook that was opened by mistake leaves no trace, and one with answers stays', () => { intake(); key('use:generic.alert').click(); w.switchPlaybook(S); eq(get('app.case.trail'), [S]); say('known'); w.switchPlaybook(G); eq([get('app.case.trail'), get("stepState(currentPlaybook(), 'trigger')")], [[G], 'done']); w.switchPlaybook(S); key('step:success').click(); say('yes'); w.switchPlaybook(G); eq(get('app.case.trail'), [G, S]); });
+test('shared steps: without a matching step elsewhere, a step stands alone', async () => {
+    const one = small('one'), two = small('two'), three = small('three'); one.steps.a.sameAs = 'custom.two/a'; two.steps.b.sameAs = 'custom.gone/b'; three.steps.b.sameAs = 'custom.one/a'; three.steps.a.sameAs = 'custom.one/a';
+    await load({ totaltriage_custom_playbooks: [one, two, three] }); eq([w.stepRef('custom.one', 'a'), w.stepRef('custom.two', 'b'), w.stepRef('custom.three', 'b'), w.stepRef('custom.three', 'a')].map(r => `${r.playbook}/${r.step}`), ['custom.two/a', 'custom.two/b', 'custom.three/b', 'custom.three/a']);
+    key('open:custom.one').click(); say('yes', 'Shared'); w.switchPlaybook('custom.two'); eq(step(), 'b'); const text = caseText(); w.openCaseText(text); eq(caseText(), text);
+});
+
+// --- Example case ---
+test('example: opens through the same checks, is invented, complete, and unchanged by them', () => {
+    key('start-example').click(); eq(isOpen('notice-modal'), false, 'skipped something:'); const saved = JSON.parse(caseText()), file = copy(get("dataFiles['example-case']")); const sort = c => { c.case.fields = Object.fromEntries(Object.entries(c.case.fields).sort()); return c; }; eq(sort(saved), sort(file)); eq(w.app.dirty, false);
+    const text = J(file); eq([...text.matchAll(/\b\d+\.\d+\.\d+\.\d+\b/g)].map(m => m[0]).filter(ip => !/^(192\.0\.2|198\.51\.100|203\.0\.113)\./.test(ip)), []); eq([...text.matchAll(/[\w.-]+\.(?:com|net|org|io)\b/g)].map(m => m[0]).filter(d => !/(^|\.)example\.(com|net|org)$/.test(d)), []); eq(w.redactSecrets(text).count, 0);
+    eq([w.app.case.outcome, w.app.case.confidence, get('pathOf(currentPlaybook()).end')], ['malicious', 'high', { kind: 'outcome', id: 'malicious' }]); eq(get('caseGaps().map(g => [g.kind, g.label])'), [['gap', 'Background and app sign-ins']], 'only the honest gap:');
+    w.app.playbooks.get(S).item.steps && get("pathOf(currentPlaybook()).steps").forEach(id => { key('step:' + id).click(); ok(all('.lead')[0].textContent.length > 40, id + ': no reason shown'); }); w.setView('record'); ok($('record-text').value.includes('login[.]example[.]net') && !/undefined|null|NaN/.test($('record-text').value), 'record');
+});
+// ?example=1 prints the example as questions and answers, and then its record.
+async function printExample() {
+    await load(); w.openExample(); const pb = w.app.playbooks.get(S).item;
+    const steps = get('pathOf(currentPlaybook()).steps').map(id => { const { given, answer } = w.readAnswer(pb, id); return `[${pb.steps[id].level}] ${pb.steps[id].ask}\n    Why: ${pb.steps[id].why}\n    > ${answer.label}${given.evidence ? `\n    ${given.evidence}` : ''}`; });
+    return `${steps.join('\n\n')}\n\n===== Record =====\n\n${record('markdown')}`;
+}
+
 // --- Hostile text in exports ---
 const HOSTILE = ['![x](http://evil.example/a)', '<img src=x onerror=alert(1)>', '`````', 'a | b | c', '# Heading', '- item', '1. one', '[a](javascript:alert(1))', '***bold*** _it_', '&lt;b&gt; &#60;', 'www.evil.example', 'x@evil', '```\n# out\n![x](http://evil.example/a)', '~~~\n# out', '---\n# out', '\\![a](b)', '`a``b` http://evil.example/`x`', '> quote', 'a\n\n\n# out\n<script>alert(1)<\/script>', '| a | b |\n|---|---|', '+ x', '===', 'ftp://evil.example/a_b_', '<http://evil.example>'];
 // Removes fenced blocks and code spans the way CommonMark reads them, and returns the rest without escapes.
@@ -507,7 +606,7 @@ test('case file: hostile content is dropped piece by piece, and said', () => {
     w.openCaseText(J({ app: 'totaltriage', schemaVersion: 1, case: c })); const k = w.app.case;
     eq([k.answers.size, k.answers.get('generic.alert/trigger')?.basis, k.answers.get('generic.alert/trigger')?.covered, k.step, k.trail.length], [1, 'seen', false, 'ongoing', 1]);
     eq([[...k.fields.keys()], k.entities.size, [...k.entities.values()][0].verdict, k.timeline.length, k.actions.size, k.ownActions.length, [...k.signs.keys()], k.outcome, k.confidence, k.template, k.escalate], [['alertTitle'], 1, 'Untriaged', 1, 1, 0, ['active'], '', '', '', false]);
-    ok(isOpen('notice-modal') && all('#notice-modal-body li').length > 6, 'not said'); eq([({}).polluted, get('app.suite.theme'), w.app.playbooks.size], [undefined, 'dark', 1]);
+    ok(isOpen('notice-modal') && all('#notice-modal-body li').length > 6, 'not said'); eq([({}).polluted, get('app.suite.theme'), w.app.playbooks.size], [undefined, 'dark', 2]);
 });
 test('case file: a custom playbook that is missing keeps the answers, says which one, and works again after restore', async () => {
     await load({ totaltriage_custom_playbooks: [small()] }); key('open:custom.one').click(); say('yes', 'Seen'); const text = caseText();
@@ -631,7 +730,7 @@ async function busy(width, height) {
     alert(); fill({ logic: LONG }); w.addEntities(LONG + '.example.com 192.0.2.4', 'detect'); w.addEntities('j.doe', 'user'); run(`app.case.timeline.push({ at: '2026-12-30T09:15', text: '${LONG}', recorded: now() }); app.case.ownActions.push({ text: 'Rebuild ${LONG}', status: 'todo', at: now() });`);
     say('known', LONG); say('active', LONG); w.setOutcome('malicious'); w.app.case.escalate = true; w.renderAll();
 }
-const VIEWS = ['step', 'checklist', 'conclude', 'record', 'start'];
+const VIEWS = ['intake', 'step', 'checklist', 'conclude', 'record', 'start'];
 const DIALOGS = { 'settings-modal': () => w.openSettings(), 'warning-modal': () => { w.openSettings(); w.confirmResetSite(); }, 'guide-modal': () => w.openDialog('guide-modal'), 'notice-modal': () => w.showNotice('Title', ['One']) };
 test('a11y: every control is native and named, and IDs are unique', async () => {
     await busy(); w.openSettings();
@@ -724,6 +823,7 @@ Object.entries(COLOR_STATES).forEach(([name, open]) => test(`contrast: text is a
     try {
         const query = new URLSearchParams(location.search);
         if (query.has('records')) { out.textContent = await printRecords(query.get('records') === 'text' ? 'text' : 'markdown', query.get('escalate') === '1'); return; }
+        if (query.has('example')) { out.textContent = await printExample(); return; }
         const failures = [];
         const part = new URLSearchParams(location.search).get('part'), [index, parts] = (part || '1/1').split('/').map(Number);
         if (!(index >= 1 && index <= parts)) throw new Error('bad part: ' + part);

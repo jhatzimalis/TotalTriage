@@ -22,6 +22,7 @@ Each part prints `RESULT: PASS n / FAIL m`, then one line per failure. All four 
 - Two tests compare with `../TotalOSINT/` (the `SHARED` blocks) and `../ECOSYSTEM.md` (recipe and playbook IDs). They pass without checking when those are not there.
 - The Markdown tests read the export back with a small CommonMark reader in the test page. They don't use the renderer of a ticket system.
 - `?records=markdown` (or `text`) prints the case record of one full walk to each outcome. Add `&escalate=1` for the escalation.
+- `?example=1` prints the example case as questions and answers, then its record.
 
 ## Screenshots
 
@@ -32,7 +33,7 @@ Each part prints `RESULT: PASS n / FAIL m`, then one line per failure. All four 
 - `w`: app width. `--window-size` must be at least as wide, and at least 600.
 - `h`: app height, 900 by default.
 - `theme`: `dark` or `light`. `accent`: an accent color, such as `teal`.
-- `state`: `start`, `step`, `absence` (nothing found, coverage open), `urgent`, `checklist`, `conclude`, `record`, `case` and `path` (the panes on a narrow screen), `settings`, `warning`, or `guide`.
+- `state`: `start`, `intake`, `example` (the example case at one step), `step`, `absence` (nothing found, coverage open), `urgent`, `checklist`, `conclude`, `record`, `case` and `path` (the panes on a narrow screen), `settings`, `warning`, or `guide`.
 - `escalate=1` and `format=text`: for `state=record`.
 - `to`: a CSS selector to scroll to.
 

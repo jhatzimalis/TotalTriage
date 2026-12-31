@@ -2,8 +2,19 @@
 // Works on app.case and the playbook records. Nothing here touches the page.
 const answerKey = (playbook, step) => `${playbook}/${step}`;
 const playbookOf = id => app.playbooks.get(id)?.item;
+// Where the answer to a step is kept. A step with "sameAs" asks what a step of another playbook asks, so both share one
+// answer. That needs the other step in this copy, with the same answer IDs. Otherwise the step stands alone.
+function stepRef(playbook, step) {
+    const own = { playbook, step }, steps = playbookOf(playbook)?.steps;
+    const ref = steps && Object.hasOwn(steps, step) && parseStepRef(steps[step].sameAs);
+    const others = ref && playbookOf(ref.playbook)?.steps;
+    if(!others || !Object.hasOwn(others, ref.step) || others[ref.step].sameAs) return own;
+    const ids = s => s.answers.map(a => a.id).sort().join();
+    return ids(steps[step]) === ids(others[ref.step]) ? ref : own;
+}
+function stepKey(playbook, step) { const ref = stepRef(playbook, step); return answerKey(ref.playbook, ref.step); }
 const currentPlaybook = () => playbookOf(app.case.playbook);
-const answerOf = (playbook, step) => app.case.answers.get(answerKey(playbook, step));
+const answerOf = (playbook, step) => app.case.answers.get(stepKey(playbook, step));
 const field = id => app.case.fields.get(id) || '';
 const now = () => new Date().toISOString();
 
@@ -61,6 +72,8 @@ function openPlaybook(id) {
     const c = app.case, playbook = playbookOf(id);
     if(!playbook) return false;
     c.playbook = id;
+    // A playbook that was opened and left without an answer is not part of the case.
+    c.trail = c.trail.filter(x => x === id || [...c.answers.values()].some(a => a.playbook === x));
     if(!c.trail.includes(id)) c.trail.push(id);
     c.step = pathOf(playbook).open || playbook.start;
     app.dirty = true;
@@ -76,7 +89,7 @@ function setAnswer(step, answerId) {
     const before = activeSigns();
     const old = answerOf(playbook.id, step);
     const basis = old && old.basis !== 'assumed' && !answer.assumption ? old.basis : answer.assumption ? 'assumed' : 'seen';
-    c.answers.set(answerKey(playbook.id, step), { playbook: playbook.id, step, answer: answerId, basis, evidence: old?.evidence || '', covered: old?.covered || false, at: now() });
+    c.answers.set(stepKey(playbook.id, step), { ...stepRef(playbook.id, step), answer: answerId, basis, evidence: old?.evidence || '', covered: old?.covered || false, at: now() });
     // A new answer is newer information than a sign switched off by hand.
     if(old?.answer !== answerId) (answer.urgent || []).forEach(s => c.signs.delete(s));
     app.dirty = true;
@@ -89,7 +102,7 @@ function changeAnswer(step, patch) {
     app.dirty = true;
 }
 function clearAnswer(step) {
-    app.case.answers.delete(answerKey(app.case.playbook, step));
+    app.case.answers.delete(stepKey(app.case.playbook, step));
     app.dirty = true;
 }
 function setField(id, text) {
@@ -150,10 +163,16 @@ function findAction(key) {
 }
 
 // --- What a conclusion rests on ---
-// The checks an outcome needs in the current playbook, each with its state.
+// The checks an outcome needs. A branch replaces the list while its step is on the path: a blocked attempt has no
+// session to investigate, and must not be reported as if checks of one were skipped.
+function outcomeNeeds(playbook, outcome) {
+    const { needs, branches = [] } = playbook.outcomes[outcome], { steps } = pathOf(playbook);
+    return branches.find(b => steps.includes(b.step))?.needs || needs;
+}
+// Those checks in the current playbook, each with its state.
 function neededChecks(outcome) {
     const playbook = currentPlaybook();
-    return (playbook?.outcomes[outcome]?.needs || []).map(id => ({ id, title: playbook.steps[id].title, state: stepState(playbook, id) }));
+    return (playbook && Object.hasOwn(playbook.outcomes, outcome) ? outcomeNeeds(playbook, outcome) : []).map(id => ({ id, title: playbook.steps[id].title, state: stepState(playbook, id) }));
 }
 // The texts an outcome should have before it is closed.
 const emptyFields = outcome => ['reasoning', ...(OUTCOMES[outcome]?.fields || [])].filter(id => !field(id).trim());
@@ -162,11 +181,12 @@ const emptyFields = outcome => ['reasoning', ...(OUTCOMES[outcome]?.fields || []
 function allAnswers() {
     const c = app.case;
     const ids = [...new Set([...c.trail, ...[...c.answers.values()].map(a => a.playbook)])];
+    const listed = new Set(); // an answer that two playbooks share is listed once, with the text of the first
     return ids.flatMap(id => {
         const playbook = playbookOf(id);
         const mine = [...c.answers.values()].filter(a => a.playbook === id);
         if(!playbook) return mine.map(given => ({ given, missing: true }));
-        return Object.keys(playbook.steps).map(step => ({ step: playbook.steps[step], ...readAnswer(playbook, step) })).filter(x => x.given);
+        return Object.keys(playbook.steps).map(step => ({ step: playbook.steps[step], ...readAnswer(playbook, step) })).filter(x => x.given && !listed.has(x.given) && listed.add(x.given));
     });
 }
 

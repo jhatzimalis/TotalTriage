@@ -43,6 +43,7 @@
 <!-- === Case Bar === -->
 <div class="case-bar" id="case-bar">
     <div class="tabs hidden" id="view-tabs" role="group" aria-label="View">
+        <button data-view="intake">Alert</button>
         <button data-view="step">Step</button>
         <button data-view="checklist">Checklist</button>
         <button data-view="conclude">Conclude</button>
@@ -205,7 +206,7 @@
         </div>
         <div class="modal-body guide">
             <ol class="guide-steps">
-                <li><b>Start</b> with <b>I have an alert</b>, or choose a playbook.</li>
+                <li><b>Start</b> with <b>I have an alert</b>: paste it, check what was found, and take a suggested playbook or your own choice. Or look around in <b>Try the example</b>.</li>
                 <li><b>Answer one question at a time.</b> "Can't tell" is always an answer. It records what was missing and moves on.</li>
                 <li><b>Write what you saw</b> and where. An answer with evidence is a finding, and an assumption is kept apart.</li>
                 <li><b>Jump anywhere</b> with the path, or work in the <b>Checklist</b>. Changing an answer keeps the work you did.</li>
@@ -216,7 +217,7 @@
             <ul>
                 <li>The case stays in this tab and is gone when you close it. <b>Save</b> writes it to a file, which is not encrypted.</li>
                 <li>Custom items, favorites, and settings are saved in this browser. Do not put case data in them.</li>
-                <li>Removing secrets from a record is best effort. Read a record before you share it. Clipboard history or sync can keep what you copy.</li>
+                <li>Passwords, tokens, and keys are flagged where you type them. That, and removing them from a record, is best effort. Read a record before you share it. Clipboard history or sync can keep what you copy.</li>
                 <li>This is guidance. Your organization's own procedures come first.</li>
                 <li>TotalTriage cannot protect you from a malicious browser extension, a compromised computer, another page on the same web address (or, from disk, another local HTML file), or a compromised GitHub account.</li>
             </ul>
@@ -263,7 +264,9 @@
 <!-- Classic scripts, so the app also runs from disk. The order matters. -->
 <script src="./js/data.js"></script>
 <script src="./data/playbook-generic-alert.js"></script>
+<script src="./data/playbook-identity-suspicious-signin.js"></script>
 <script src="./data/report-templates.js"></script>
+<script src="./data/example-case.js"></script>
 <script src="./data/defaults.js"></script>
 <script src="./js/utils.js"></script>
 <script src="./js/tlds.js"></script>
@@ -277,6 +280,7 @@
 <script src="./js/casefile.js"></script>
 <script src="./js/storage.js"></script>
 <script src="./js/ui.js"></script>
+<script src="./js/intake.js"></script>
 <script src="./js/dialogs.js"></script>
 <script src="./js/settings.js"></script>
 <script src="./js/main.js"></script>

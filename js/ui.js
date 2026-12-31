@@ -265,9 +265,10 @@ function toolRow(t) {
 // === JS: Views ===
 function renderView() {
     const box = byId('view');
-    const build = { start: startView, step: stepView, checklist: checklistView, conclude: concludeView, record: recordView }[app.view];
-    keepFocus(box, () => box.replaceChildren(...build().flat().filter(Boolean)));
+    const build = { start: startView, intake: intakeView, step: stepView, checklist: checklistView, conclude: concludeView, record: recordView }[app.view];
+    keepFocus(box, () => { box.replaceChildren(...build().flat().filter(Boolean)); refreshIntake(); });
     box.dataset.view = app.view;
+    flagSecrets(box);
 }
 const viewTitle = text => h('h2', { id: 'view-title', tabindex: '-1' }, text);
 function missingPlaybookView() {
@@ -284,8 +285,9 @@ function startView() {
         h('p', { class: 'lead' }, started ? 'Your answers, entities, and notes stay in the case.' : 'One question at a time, from an alert to a conclusion you can defend. The case record is written along the way.'),
         started ? h('div', { class: 'button-row' }, bigButton('↩️', 'Back to the case', () => setView('step')))
             : h('div', { class: 'start-cards' },
-                h('button', { class: 'start-card', 'data-key': 'start-alert', onclick: () => startNewCase(START_PLAYBOOK) }, h('span', { class: 'theme-emoji', 'aria-hidden': 'true' }, '🚨'), h('b', {}, 'I have an alert'), h('span', {}, 'Start with what made it fire.')),
-                h('button', { class: 'start-card', 'data-key': 'start-open', onclick: pickCaseFile }, h('span', { class: 'theme-emoji', 'aria-hidden': 'true' }, '📂'), h('b', {}, 'Open a saved case'), h('span', {}, 'Continue from a case file.'))),
+                h('button', { class: 'start-card', 'data-key': 'start-alert', onclick: startIntake }, h('span', { class: 'theme-emoji', 'aria-hidden': 'true' }, '🚨'), h('b', {}, 'I have an alert'), h('span', {}, 'Paste it, and get a playbook suggested.')),
+                h('button', { class: 'start-card', 'data-key': 'start-open', onclick: pickCaseFile }, h('span', { class: 'theme-emoji', 'aria-hidden': 'true' }, '📂'), h('b', {}, 'Open a saved case'), h('span', {}, 'Continue from a case file.')),
+                h('button', { class: 'start-card', 'data-key': 'start-example', onclick: openExample }, h('span', { class: 'theme-emoji', 'aria-hidden': 'true' }, '🧪'), h('b', {}, 'Try the example'), h('span', {}, 'A finished case. All data is invented.'))),
         h('h3', {}, 'I know what this is'),
         h('ul', { class: 'playbook-list' }, ...list.map(({ item, custom }) => {
             const fav = app.favorites.includes(item.id);
@@ -333,7 +335,7 @@ function stepView() {
             more('How to check', step.how, teach),
             step.tools?.length && h('details', { class: 'more', open: teach }, h('summary', {}, 'Tools'), h('ul', { class: 'tools' }, ...step.tools.map(toolRow))),
             more('Watch out', step.traps, teach),
-            more('Product details', step.vendor, false),
+            more('Details by product and framework', step.vendor, false),
             h('label', { class: 'check-label' }, h('input', { type: 'checkbox', checked: teach, 'data-key': 'teach', onchange: e => { app.settings.teach = e.target.checked; save('settings'); renderView(); } }), 'Show the explanations'))
     ];
 }
@@ -351,6 +353,7 @@ function checklistView() {
                 given?.evidence && h('div', { class: 'field-hint' }, `Noted: ${displayText(given.evidence)}`)),
             choices(given?.answer || '', { '': 'Not answered', ...Object.fromEntries(step.answers.map(a => [a.id, a.label])) }, v => { if(v) chooseAnswer(id, v); else { clearAnswer(id); renderCaseState(); renderView(); } }, { 'data-key': `check:${id}`, 'aria-label': `Answer: ${step.title}` }));
     };
+    const titles = ids => ids.map(s => playbook.steps[s].title).join(', ');
     const plain = actions => h('ul', {}, ...actions.map(a => h('li', {}, a.text, destroysEvidence(a) && h('span', { class: 'field-hint' }, ` Destroys evidence: ${destroysEvidence(a)}`))));
     return [
         viewTitle(`Checklist: ${playbook.title}`),
@@ -361,7 +364,7 @@ function checklistView() {
             return ids.length ? [h('h3', {}, `Level ${level}: ${name}`), h('ul', { class: 'check-list' }, ...ids.map(row))] : [];
         }),
         ...containmentPlan().groups.flatMap(g => [h('h3', {}, g.title), plain(g.actions)]),
-        ...Object.entries(OUTCOMES).flatMap(([id, o]) => [h('h3', {}, `Before you close as: ${o.label.toLowerCase()}`), h('p', {}, `Checks: ${playbook.outcomes[id].needs.map(s => playbook.steps[s].title).join(', ')}.`), plain(playbook.outcomes[id].actions)])
+        ...Object.entries(OUTCOMES).flatMap(([id, o]) => [h('h3', {}, `Before you close as: ${o.label.toLowerCase()}`), h('p', {}, `Checks: ${titles(playbook.outcomes[id].needs)}.`), ...(playbook.outcomes[id].branches || []).map(b => h('p', {}, `If you went through "${playbook.steps[b.step].title}": ${titles(b.needs)}.`)), plain(playbook.outcomes[id].actions)])
     ];
 }
 
@@ -435,6 +438,7 @@ function downloadRecord() {
 function renderCasePane() {
     byId('case-notes').value = field('notes');
     renderEntities(); renderTimeline(); renderOwnActions();
+    flagSecrets(document.querySelector('.pane-right'));
 }
 function showEntities() {
     setTab('case');
@@ -446,29 +450,35 @@ function renderEntities() {
     byId('entity-count').textContent = list.length ? ` (${list.length})` : '';
     keepFocus(box, () => box.replaceChildren(...list.map(([key, e], i) => {
         const name = displayText(e.value), set = patch => { Object.assign(e, patch); app.dirty = true; renderCaseBar(); refreshRecord(); };
-        return h('li', { class: 'entity' }, h('div', { class: 'entity-head' }, h('span', { class: 'tag' }, e.sub || ENTITY_TYPES[e.type]), h('span', { class: 'entity-value' }, name),
+        return h('li', { class: 'entity' }, h('div', { class: 'entity-head' }, h('span', { class: 'tag' }, e.sub || ENTITY_TYPES[e.type]), h('span', { class: 'entity-value' }, name), secretTag(e.value),
             h('button', { class: 'chip-x', 'aria-label': `Remove ${name}`, title: 'Remove', 'data-key': `remove:${i}`, onclick: () => { app.case.entities.delete(key); app.dirty = true; renderAll(); if(!focusKey(box, `remove:${Math.max(0, i - 1)}`)) byId('entity-input').focus(); } }, '×')),
             h('div', { class: 'entity-row' }, choices(e.verdict, Object.fromEntries(VERDICTS.map(v => [v, v])), v => set({ verdict: v }), { 'data-key': `verdict:${i}`, 'aria-label': `Verdict: ${name}` }),
                 choices(e.role, { '': 'No role', ...ROLES }, v => set({ role: v }), { 'data-key': `role:${i}`, 'aria-label': `Role: ${name}` })),
             h('input', { class: 'form-input', type: 'text', placeholder: 'Note', 'aria-label': `Note: ${name}`, maxlength: LIMITS.long, 'data-key': `note:${i}`, ...PRIVATE_FIELD, value: e.note, oninput: ev => set({ note: ev.target.value }) }));
     })));
 }
-// Adds the entities in a text. Detect finds indicators anywhere in it, the other types take one per line or comma.
-function addEntities(text, type) {
-    if(text.length > LIMITS.paste) return { added: 0, rejected: [`The text is too long (limit ${LIMITS.paste} characters).`] };
-    const c = app.case, rejected = [];
-    const parts = type === 'detect' ? tokenize(text).map(t => ({ type: t.cat, sub: t.sub, value: t.val }))
-        : text.split(['process', 'file'].includes(type) ? /\r?\n/ : /[\r\n,;]/).map(trimSpaces).filter(Boolean).map(raw => cleanEntity(type, raw) || (rejected.push(`${showCodes(raw.slice(0, 80))} is not a ${ENTITY_TYPES[type].toLowerCase()} name`), null)).filter(Boolean);
+// Adds clean { type, sub, value } records that are not in the case yet. Returns how many.
+function addParts(parts, rejected = []) {
+    const c = app.case;
     let added = 0;
     parts.forEach(e => {
         const key = `${e.type}\n${e.value}`;
         if(c.entities.has(key)) return;
         if(c.entities.size >= LIMITS.entities) { if(!rejected.includes('The list is full.')) rejected.push('The list is full.'); return; }
-        c.entities.set(key, { ...e, verdict: 'Untriaged', role: '', note: '' });
+        c.entities.set(key, { type: e.type, sub: e.sub, value: e.value, verdict: 'Untriaged', role: '', note: '' });
         added++;
     });
-    if(!parts.length && !rejected.length) rejected.push('No indicators found. For a user, host, process, or file, choose the type.');
     if(added) app.dirty = true;
+    return added;
+}
+// Adds the entities in a text. Detect finds indicators anywhere in it, the other types take one per line or comma.
+function addEntities(text, type) {
+    if(text.length > LIMITS.paste) return { added: 0, rejected: [`The text is too long (limit ${LIMITS.paste} characters).`] };
+    const rejected = [];
+    const parts = type === 'detect' ? tokenize(text).map(t => ({ type: t.cat, sub: t.sub, value: t.val }))
+        : text.split(['process', 'file'].includes(type) ? /\r?\n/ : /[\r\n,;]/).map(trimSpaces).filter(Boolean).map(raw => cleanEntity(type, raw) || (rejected.push(`${showCodes(raw.slice(0, 80))} is not a ${ENTITY_TYPES[type].toLowerCase()} name`), null)).filter(Boolean);
+    const added = addParts(parts, rejected);
+    if(!parts.length && !rejected.length) rejected.push('No indicators found. For a user, host, process, or file, choose the type.');
     return { added, rejected };
 }
 function submitEntities() {
@@ -479,6 +489,7 @@ function submitEntities() {
     byId('entity-problems').textContent = rejected.slice(0, 3).join(' ') + (rejected.length > 3 ? ` And ${rejected.length - 3} more.` : '');
     announce(`${added} added.`);
     renderCaseBar(); renderEntities(); renderView();
+    flagSecret(input);
     input.focus();
 }
 function removeRow(list, item, redraw, input) { list.splice(list.indexOf(item), 1); app.dirty = true; renderCaseBar(); redraw(); refreshRecord(); byId(input).focus(); }
@@ -496,6 +507,7 @@ function submitTimeline() {
     app.dirty = true;
     text.value = '';
     renderCaseBar(); renderTimeline(); refreshRecord();
+    flagSecret(text);
     text.focus();
 }
 function renderOwnActions() {
@@ -513,5 +525,6 @@ function submitOwnAction() {
     app.dirty = true;
     input.value = '';
     renderCaseBar(); renderOwnActions(); refreshRecord();
+    flagSecret(input);
     input.focus();
 }

@@ -37,6 +37,8 @@ frame.onload = () => {
         say('trigger', 'known', 'EDR event: WINWORD.EXE started powershell.exe with an encoded command.');
         say('ongoing', 'stopped', 'The EDR ended the process at 09:15. No newer events for WS-042.');
     `);
+    if (state === 'intake') run(`startIntake(); setField('alertTitle', 'Impossible travel for one user'); setField('alertSource', 'Example Identity, rule 118'); setField('alertTime', '2026-12-29T09:05'); setField('rawEvent', 'user=m.rivera@example.com ip=203.0.113.77 result=success mfa=existing-session\\nurl=https://login.example.net/x?access_token=abc123'); addEntities('m.rivera', 'user'); renderAll();`);
+    if (state === 'example') run(`openExample(); goToStep('mfa');`);
     if (state === 'step') run(`goToStep('trigger');`);
     if (state === 'absence') run(`goToStep('history'); chooseAnswer('history', 'none');`);
     if (state === 'urgent') run(`goToStep('stakes'); chooseAnswer('stakes', 'privileged');`);
