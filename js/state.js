@@ -1,6 +1,10 @@
 // === JS: App State ===
 // Every file in data/ that index.html loads. A file that did not load is reported by name.
-const DATA_FILES = ['playbook-generic-alert', 'playbook-identity-suspicious-signin', 'report-templates', 'example-case', 'defaults'];
+const DATA_FILES = [
+    'playbook-generic-alert', 'playbook-identity-suspicious-signin', 'playbook-email-phishing', 'playbook-email-bec',
+    'playbook-endpoint-malware', 'playbook-endpoint-suspicious-process', 'playbook-endpoint-ransomware',
+    'report-templates', 'example-case', 'defaults'
+];
 const START_PLAYBOOK = 'generic.alert';
 
 const LEVELS = { 1: 'Triage', 2: 'Investigate', 3: 'Deep dive' };

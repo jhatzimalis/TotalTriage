@@ -8,7 +8,7 @@ totaltriageData('playbook-identity-suspicious-signin', {
       "id": "identity.suspicious-signin",
       "title": "Suspicious sign-in",
       "about": "Impossible travel, an unfamiliar place or device, a password spray, unexpected MFA prompts, or a stolen session.",
-      "version": 1,
+      "version": 2,
       "reviewed": "2026-12-31",
       "match": {
         "words": [
@@ -431,6 +431,7 @@ totaltriageData('playbook-identity-suspicious-signin', {
             "Follow the session or the address through mail, files, chat, and admin logs, from the sign-in until it ended.",
             "Mail: what was searched, opened, sent, and deleted? Look for invoices, payments, and passwords.",
             "Look for messages from this account to colleagues or partners that the user did not write.",
+            "If you see false invoices or changed bank details, call the finance team now, before the next step. The payment fraud playbook has the steps for the bank.",
             "Add the important events to the timeline, in UTC."
           ],
           "traps": [
@@ -608,9 +609,33 @@ totaltriageData('playbook-identity-suspicious-signin', {
           ],
           "coverage": "All containment steps are done, and the logs cover at least several hours since then",
           "answers": [
-            { "id": "new", "label": "Yes, there is new activity", "go": "outcome:malicious", "finding": "New suspicious activity appeared after containment, so a way in is still open.", "urgent": ["active"] },
-            { "id": "quiet", "label": "No new activity found", "go": "outcome:malicious", "finding": "No new suspicious activity was found after containment.", "absence": true },
-            { "id": "unknown", "label": "Can't tell", "go": "outcome:malicious", "gap": "Containment is not finished, or there was no check after it. The attacker may still have access." }
+            { "id": "new", "label": "Yes, there is new activity", "go": "fraud", "finding": "New suspicious activity appeared after containment, so a way in is still open.", "urgent": ["active"] },
+            { "id": "quiet", "label": "No new activity found", "go": "fraud", "finding": "No new suspicious activity was found after containment.", "absence": true },
+            { "id": "unknown", "label": "Can't tell", "go": "fraud", "gap": "Containment is not finished, or there was no check after it. The attacker may still have access." }
+          ]
+        },
+        "fraud": {
+          "level": 3,
+          "title": "Payment fraud",
+          "ask": "Did the attacker use the account for payment fraud?",
+          "why": "A stolen mailbox is often only the tool. The goal is an invoice with another account number, and the money may already be on its way.",
+          "how": [
+            "Look again at the mail that was read or sent: invoices, bank details, salaries, or a conversation with a supplier.",
+            "Ask the finance team about payments and changed bank details since the first bad sign-in.",
+            "Ask the partners in these conversations whether they got strange requests."
+          ],
+          "traps": [
+            "The attacker may only have read the mail here, and now writes to the partner from another address."
+          ],
+          "tools": [
+            { "app": "totalhunt", "recipe": "email.message.trace", "label": "Messages by sender, recipient, or subject", "use": ["user", "email"], "lookFor": "Messages about payments since the first bad sign-in, also from look-alike domains." }
+          ],
+          "coverage": "The mail that was read or sent was checked, and the finance team was asked",
+          "answers": [
+            { "id": "yes", "label": "Yes, or there are signs of it", "go": "playbook:email.bec", "else": "outcome:malicious", "finding": "The account shows signs of payment fraud, which needs its own investigation.", "urgent": ["active"] },
+            { "id": "handled", "label": "Yes, and it was already investigated in this case", "go": "outcome:malicious", "finding": "The account was used for payment fraud, which was investigated in this case." },
+            { "id": "none", "label": "No signs found", "go": "outcome:malicious", "finding": "No sign of payment fraud was found.", "absence": true },
+            { "id": "unknown", "label": "Can't tell", "go": "outcome:malicious", "gap": "Whether the account was used for payment fraud could not be checked. Ask the finance team to confirm changes of bank details by phone." }
           ]
         }
       },
@@ -632,7 +657,7 @@ totaltriageData('playbook-identity-suspicious-signin', {
       },
       "outcomes": {
         "malicious": {
-          "needs": ["trigger", "ongoing", "stakes", "success", "mfa", "baseline", "user", "persistence", "activity", "others", "entry", "tokens", "data", "after"],
+          "needs": ["trigger", "ongoing", "stakes", "success", "mfa", "baseline", "user", "persistence", "activity", "others", "entry", "tokens", "data", "after", "fraud"],
           "branches": [
             { "step": "attempt", "needs": ["trigger", "stakes", "success", "failure", "spray", "later", "attempt"] }
           ],

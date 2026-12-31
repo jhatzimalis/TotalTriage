@@ -83,6 +83,7 @@ const pickIn = (el, value) => { el.value = value; el.dispatchEvent(new w.Event('
 const title = () => $('view-title').textContent;
 const step = () => w.app.case.step;
 const S = 'identity.suspicious-signin';
+const BUILT_IN = [G, S, 'email.phishing', 'email.bec', 'endpoint.malware', 'endpoint.suspicious-process', 'endpoint.ransomware'];
 const intake = (texts = {}) => { if (w.app.case.playbook) w.startNewCase(); key('start-alert').click(); Object.entries(texts).forEach(([id, text]) => type($('f-' + id), text)); w.refreshIntake(); };
 const start = () => { intake(); key('use:generic.alert').click(); };
 const suggestions = () => all('#intake-suggest .playbook-open').map(b => [b.dataset.key.slice(4), b.querySelector('.field-hint').textContent]);
@@ -176,7 +177,7 @@ test('playbooks: every built-in one passes its own check, and nothing is lost', 
         const acts = [...p.containment.preserve, ...p.containment.contain, ...OUTCOME_IDS.flatMap(o => p.outcomes[o].actions)];
         acts.forEach(a => ok(a.destroys || !w.eval(`destroysEvidence({ text: ${J(a.text)} })`), a.id + ' does not say what it destroys'));
     }));
-    ok(n >= 1, 'no playbooks');
+    eq([...w.app.playbooks.keys()], BUILT_IN); eq(n, BUILT_IN.length);
 });
 test('playbooks: the IDs in this test match ECOSYSTEM.md, when it is next to this repo', () => {
     let text = ''; try { text = readFile('../../ECOSYSTEM.md'); } catch (e) {}
@@ -249,7 +250,7 @@ test('engine: every answer of every step leads on, to an outcome, or to another 
     })));
 });
 test('engine: a playbook that is not in this copy uses the else step, and one that is opens with the answers kept', async () => {
-    start(); key('step:type').click(); key('answer:email').click();
+    start(); w.app.playbooks.delete('email.phishing'); key('step:type').click(); key('answer:email').click();
     ok(all('.given')[0].textContent.includes('no specific playbook') && key('next').textContent.includes('Next: External indicators'), key('next').textContent);
     const other = small('two'); const first = small('one'); first.steps.a.answers[0].go = 'playbook:custom.two';
     await load({ totaltriage_custom_playbooks: [first, other] });
@@ -342,7 +343,7 @@ const close_ = (confidence, extra) => { fill({ opposite: 'A signed job on many h
 const WALKS = {
     malicious: () => {
         say('known', 'Event 77'); say('active', 'New process at 09:20'); key('urgent-close').click(); say('none', 'Standard user'); say('real', 'Raw matches'); fill({ statement: 'Word on WS-042 started PowerShell at 09:14' }); say('written');
-        say('none', 'SIEM, 90 days', true); say('none', 'IT knows nothing'); say('process'); say('bad', '192.0.2.44 is listed'); say('unusual', '30 days', true); say('bad', 'Opened invoice.docm'); say('none', 'All hosts', true);
+        say('none', 'SIEM, 90 days', true); say('none', 'IT knows nothing'); say('other'); say('bad', '192.0.2.44 is listed'); say('unusual', '30 days', true); say('bad', 'Opened invoice.docm'); say('none', 'All hosts', true);
         say('malicious', 'Fits'); say('limited', 'No remote logons', true); say('known', 'Phishing mail'); say('none', 'Checked tasks and rules', true);
         close_('high', { impact: 'One laptop', scope: 'WS-042 and j.doe' });
         w.toggleUrgent(true); all('#urgent .action-row select').forEach(s => pickIn(s, 'na')); pickIn(key('action:generic.alert/workstation'), 'done');
@@ -444,7 +445,7 @@ test('intake: users and hosts are typed by hand, and a value that is not a name 
 test('suggestions: the words that match are named with their place, and a general one is always offered', () => {
     intake(); eq(suggestions(), [[G, 'Why: no specific playbook matches the text so far, and this one fits every alert.']]);
     intake(SIGNIN_ALERT); const list = suggestions(); eq(list.map(x => x[0]), [S, G]); eq(list[0][1], 'Why: "impossible travel" in the title; the alert names: IP address.');
-    intake({ alertTitle: 'Malware found', rawEvent: 'design-ins loginserver assign in 192.0.2.1' }); eq(suggestions().map(x => x[0]), [G], 'parts of words, or entities alone:');
+    intake({ alertTitle: 'Something found', rawEvent: 'design-ins loginserver assign in 192.0.2.1' }); eq(suggestions().map(x => x[0]), [G], 'parts of words, or entities alone:');
     intake({ rawEvent: 'SIGN_IN failed' }); eq(suggestions()[0], [S, 'Why: "sign in" in the raw event.']);
 });
 test('suggestions: custom playbooks take part, the best place wins, and odd words are only text', async () => {
@@ -469,7 +470,7 @@ const skipUrgent = () => { if (!$('urgent').classList.contains('hidden')) key('u
 const go = list => list.forEach(([a, e = 'Seen', c]) => { say(a, e, c); skipUrgent(); });
 const FIRST = [['known'], ['stopped'], ['none']];
 const SIGNIN_WALKS = {
-    'a stolen session': [[...FIRST, ['yes'], ['written'], ['token'], ['unusual', '30 days', true], ['none', 'SIEM', true], ['denied'], ['attacker'], ['data'], ['none', 'All', true], ['malicious'], ['page'], ['none', 'All', true], ['sensitive'], ['quiet', 'All', true]], 'malicious'],
+    'a stolen session': [[...FIRST, ['yes'], ['written'], ['token'], ['unusual', '30 days', true], ['none', 'SIEM', true], ['denied'], ['attacker'], ['data'], ['none', 'All', true], ['malicious'], ['page'], ['none', 'All', true], ['sensitive'], ['quiet', 'All', true], ['none', 'Finance asked', true]], 'malicious'],
     'confirmed travel': [[...FIRST, ['yes'], ['written'], ['prompt'], ['explained'], ['none', 'SIEM', true], ['confirmed']], 'benign'],
     'a wrong place': [[...FIRST, ['yes'], ['written'], ['resistant'], ['wrong-data']], 'false-positive'],
     'a blocked spray': [[...FIRST, ['no'], ['password-right'], ['many'], ['none', 'All', true], ['stranger']], 'malicious'],
@@ -496,6 +497,71 @@ test('shared steps: without a matching step elsewhere, a step stands alone', asy
     const one = small('one'), two = small('two'), three = small('three'); one.steps.a.sameAs = 'custom.two/a'; two.steps.b.sameAs = 'custom.gone/b'; three.steps.b.sameAs = 'custom.one/a'; three.steps.a.sameAs = 'custom.one/a';
     await load({ totaltriage_custom_playbooks: [one, two, three] }); eq([w.stepRef('custom.one', 'a'), w.stepRef('custom.two', 'b'), w.stepRef('custom.three', 'b'), w.stepRef('custom.three', 'a')].map(r => `${r.playbook}/${r.step}`), ['custom.two/a', 'custom.two/b', 'custom.three/b', 'custom.three/a']);
     key('open:custom.one').click(); say('yes', 'Shared'); w.switchPlaybook('custom.two'); eq(step(), 'b'); const text = caseText(); w.openCaseText(text); eq(caseText(), text);
+});
+
+// --- The other playbooks ---
+// A word is an answer, and one that ends with ! also confirms the coverage.
+const steps_ = text => text.split(' ').map(a => a.endsWith('!') ? [a.slice(0, -1), 'Seen', true] : [a]);
+const LIBRARY_WALKS = {
+    'email.phishing': [
+        ['a password typed on a fake page', 'known stopped none original fake signin written bad none! no yes many credentials signin malicious done none! nothing', 'malicious'],
+        ['a blocked campaign', 'known blocked none original fake signin written bad none! no no none! attack', 'malicious'],
+        ['a variant that got through', 'known blocked none original fake signin written bad none! no no yes one! none! none! malicious done none! nothing', 'malicious'],
+        ['an exercise', 'known stopped none original fake signin written bad none! exercise', 'benign'],
+        ['a real supplier', 'known stopped none original real harmless written clean! none! legitimate', 'false-positive']],
+    'email.bec': [
+        ['a paid false invoice', 'known stopped sent done none whole partner written none! denied one! records none! malicious partner all quiet! nothing', 'malicious'],
+        ['a payment stopped in time', 'known active waiting stopped none whole lookalike written none! denied more nothing! none! malicious public all quiet! nothing', 'malicious'],
+        ['a confirmed change of bank', 'known blocked none! none whole real written none! confirmed', 'benign'],
+        ['a normal invoice', 'known stopped none! none whole real written none! claimed one! nothing! none! false', 'false-positive']],
+    'endpoint.malware': [
+        ['a password stealer', 'known stopped none yes malware written none! none control yes gone none! malicious web none! none! quiet! nothing', 'malicious'],
+        ['a file stopped before it ran', 'known blocked none no! none! user malware', 'malicious'],
+        ['a copy that ran elsewhere', 'known blocked none no! yes malware written none! none control yes gone more malicious web none! none! quiet! nothing', 'malicious'],
+        ['an authorized tool', 'known stopped none yes tool written none! verified', 'benign'],
+        ['a wrong detection', 'known blocked none no! none! software wrong', 'false-positive']],
+    'endpoint.suspicious-process': [
+        ['a script from a document', 'known stopped none content harmful system written none! unusual! none attack none! none! malicious content none! none! quiet! nothing', 'malicious'],
+        ['a command that was stopped', 'known blocked none content harmful system written none! unusual! none failed! none! none! stopped clean!', 'malicious'],
+        ['a block that did not hold', 'known blocked none content harmful system written none! unusual! none failed! none! none! stopped more content none! none! quiet! nothing', 'malicious'],
+        ['an admin script', 'known stopped none expected admin system written none! normal verified', 'benign'],
+        ['a word in a file name', 'known stopped none expected admin system written none! normal none harmless none! common false', 'false-positive']],
+    'endpoint.ransomware': [
+        ['encrypted shares', 'known active encrypted yes all none! safe none! written complete known yes none none! malicious remote some closed ready quiet!', 'malicious'],
+        ['a planned job', 'known stopped other job', 'benign'],
+        ['a mass rename', 'known stopped other wrong', 'false-positive']]
+};
+Object.entries(LIBRARY_WALKS).forEach(([id, walks]) => {
+    walks.forEach(([name, answers, outcome]) => test(`${id}: ${name} ends as ${outcome}, with no check reported as skipped`, () => {
+        w.startNewCase(id); go(steps_(answers)); eq([w.app.view, w.app.case.playbook, w.app.case.outcome], ['conclude', id, outcome]);
+        eq(get("caseGaps().filter(g => !['text', 'containment'].includes(g.kind)).map(g => g.label)"), ['Skipped: test of the opposite']); eq(all('.needs li:not(.done)').length, 0);
+    }));
+    test(`${id}: "Can't tell" all the way ends as inconclusive, with a gap for every step`, () => {
+        w.startNewCase(id); let n = 0; for (; n < 40 && w.app.view === 'step'; n++) { say('unknown'); skipUrgent(); }
+        eq([w.app.view, w.app.case.playbook, w.app.case.outcome], ['conclude', id, 'inconclusive']); eq(gapKinds().filter(k => k === 'gap').length, n); ok(!gapKinds().includes('coverage') && all('.needs li').length > 5, 'needs');
+        eq(get("neededChecks('inconclusive').filter(x => x.state === 'none').map(x => x.id)"), [], 'a check that this path never asks:');
+    });
+});
+test('playbooks: each one brings its own containment, triage steps come first, and sources are pages of their publishers', () => {
+    BUILT_IN.forEach(id => { const p = w.app.playbooks.get(id).item, levels = Object.values(p.steps).map(s => s.level); ok(p.containment.preserve.length >= 3 && p.containment.contain.length >= 4, id); eq(levels, [...levels].sort(), id); ok(p.sources.length >= 3 && new Set(p.sources).size === p.sources.length, id + ' sources'); });
+});
+test('suggestions: a typical alert title leads to its playbook', () => {
+    Object.entries({ 'User reported phishing email': 'email.phishing', 'A potentially malicious URL click was detected': 'email.phishing', 'Suspicious change of bank details in an invoice': 'email.bec', 'Suspicious inbox rule for mail forwarding': 'email.bec', 'Trojan quarantined on WS-042': 'endpoint.malware', 'Encoded PowerShell command line': 'endpoint.suspicious-process', 'Shadow copies deleted with vssadmin': 'endpoint.ransomware', 'Impossible travel for one user': S })
+        .forEach(([alertTitle, id]) => { intake({ alertTitle }); eq(suggestions()[0][0], id, alertTitle); });
+});
+// Answers the open steps of one playbook from a list by step, until it ends or hands over.
+const walkBy = answers => { const id = w.app.case.playbook; for (let i = 0; i < 40 && w.app.view === 'step' && w.app.case.playbook === id; i++) { const [a, covered] = (answers[step()] || 'unknown').split('!'); say(a, 'Seen', covered !== undefined); skipUrgent(); } };
+test('links: phishing leads to the sign-in and then to payment fraud, answers and entities stay, and no question is asked twice', () => {
+    w.startNewCase('email.phishing'); w.addEntities('jane@example.com', 'detect'); go(steps_(LIBRARY_WALKS['email.phishing'][0][1]).slice(0, -1)); say('account'); skipUrgent();
+    eq([w.app.case.playbook, step(), values()], [S, 'success', ['jane@example.com']]); eq(get("stepState(currentPlaybook(), 'history')"), 'done');
+    walkBy({ success: 'yes', statement: 'written', mfa: 'token', baseline: 'unusual!', history: 'none!', user: 'denied', persistence: 'attacker', activity: 'harmful', others: 'none!', verdict: 'malicious', entry: 'page', tokens: 'none!', data: 'sensitive', after: 'quiet!', fraud: 'yes' });
+    eq([w.app.case.playbook, step()], ['email.bec', 'payment']);
+    go(steps_('none!')); walkBy({ message: 'whole', stakes: 'none', origin: 'ours', statement: 'written', history: 'none!', verify: 'denied', recipients: 'one!', given: 'nothing!', mailbox: 'yes', verdict: 'malicious', leak: 'ours', told: 'all', after: 'quiet!', follow: 'nothing' });
+    eq([w.app.view, w.app.case.outcome, get('app.case.trail')], ['conclude', 'malicious', ['email.phishing', S, 'email.bec']]); eq(gapKinds().filter(k => k === 'gap' || k === 'coverage'), []);
+    const text = caseText(); w.openCaseText(text); eq(caseText(), text);
+});
+test('links: ransomware signs lead to the ransomware playbook at once', () => {
+    [G, 'endpoint.malware', 'endpoint.suspicious-process'].forEach(id => { w.startNewCase(id); go([['known'], ['active'], ['ransomware']]); eq([w.app.case.playbook, step(), get('activeSigns()')], ['endpoint.ransomware', 'real', ['active', 'ransomware']], id); });
 });
 
 // --- Example case ---
@@ -606,7 +672,7 @@ test('case file: hostile content is dropped piece by piece, and said', () => {
     w.openCaseText(J({ app: 'totaltriage', schemaVersion: 1, case: c })); const k = w.app.case;
     eq([k.answers.size, k.answers.get('generic.alert/trigger')?.basis, k.answers.get('generic.alert/trigger')?.covered, k.step, k.trail.length], [1, 'seen', false, 'ongoing', 1]);
     eq([[...k.fields.keys()], k.entities.size, [...k.entities.values()][0].verdict, k.timeline.length, k.actions.size, k.ownActions.length, [...k.signs.keys()], k.outcome, k.confidence, k.template, k.escalate], [['alertTitle'], 1, 'Untriaged', 1, 1, 0, ['active'], '', '', '', false]);
-    ok(isOpen('notice-modal') && all('#notice-modal-body li').length > 6, 'not said'); eq([({}).polluted, get('app.suite.theme'), w.app.playbooks.size], [undefined, 'dark', 2]);
+    ok(isOpen('notice-modal') && all('#notice-modal-body li').length > 6, 'not said'); eq([({}).polluted, get('app.suite.theme'), w.app.playbooks.size], [undefined, 'dark', BUILT_IN.length]);
 });
 test('case file: a custom playbook that is missing keeps the answers, says which one, and works again after restore', async () => {
     await load({ totaltriage_custom_playbooks: [small()] }); key('open:custom.one').click(); say('yes', 'Seen'); const text = caseText();
@@ -706,7 +772,7 @@ test('data: a whole backup pasted into data/defaults.js works, for every user, w
 test('data: a custom playbook moves between a backup and data/ unchanged, and the data file wins', async () => {
     await load(SAVED); const mine = get('app.customPlaybooks[0]'); await load({ totaltriage_custom_playbooks: [mine] }); withFiles({ defaults: { customPlaybooks: [mine] } }); eq(toasts(), []); eq(copy(w.app.playbooks.get('custom.one').item), mine);
     withFiles({ defaults: { customPlaybooks: [{ ...mine, title: 'Other' }] } }); ok(toasts().at(-1).includes('differs'), toasts().join()); eq(w.app.playbooks.get('custom.one').item.title, 'Other');
-    withFiles({ defaults: { playbooks: [{ ...copy(w.app.playbooks.get(G).item), id: 'email.phishing' }] } }); eq(w.app.playbooks.has('email.phishing'), false, 'defaults.js posed as built-in:');
+    withFiles({ defaults: { playbooks: [{ ...copy(w.app.playbooks.get(G).item), id: 'data.exfiltration' }] } }); eq(w.app.playbooks.has('data.exfiltration'), false, 'defaults.js posed as built-in:');
 });
 test('data: a file that did not load is named', () => { run("delete dataFiles['report-templates']; loadState();"); ok(toasts().some(t => t.includes('data/report-templates.js did not load')), toasts().join()); w.startNewCase(G); w.setView('record'); ok(all('.warnings')[0].textContent.includes('No report template'), 'record'); });
 test('Copy as custom: the text can be added as it is, for playbooks and templates', async () => {

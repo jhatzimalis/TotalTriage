@@ -34,6 +34,7 @@ Each part prints `RESULT: PASS n / FAIL m`, then one line per failure. All four 
 - `h`: app height, 900 by default.
 - `theme`: `dark` or `light`. `accent`: an accent color, such as `teal`.
 - `state`: `start`, `intake`, `example` (the example case at one step), `step`, `absence` (nothing found, coverage open), `urgent`, `checklist`, `conclude`, `record`, `case` and `path` (the panes on a narrow screen), `settings`, `warning`, or `guide`.
+- `state=playbook&id=email.phishing&step=sender`: one step of any playbook.
 - `escalate=1` and `format=text`: for `state=record`.
 - `to`: a CSS selector to scroll to.
 

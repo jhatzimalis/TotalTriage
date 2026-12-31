@@ -40,11 +40,12 @@ frame.onload = () => {
     if (state === 'intake') run(`startIntake(); setField('alertTitle', 'Impossible travel for one user'); setField('alertSource', 'Example Identity, rule 118'); setField('alertTime', '2026-12-29T09:05'); setField('rawEvent', 'user=m.rivera@example.com ip=203.0.113.77 result=success mfa=existing-session\\nurl=https://login.example.net/x?access_token=abc123'); addEntities('m.rivera', 'user'); renderAll();`);
     if (state === 'example') run(`openExample(); goToStep('mfa');`);
     if (state === 'step') run(`goToStep('trigger');`);
+    if (state === 'playbook') run(`startNewCase(${JSON.stringify(q.get('id') || 'email.phishing')}); goToStep(${JSON.stringify(q.get('step') || 'trigger')});`);
     if (state === 'absence') run(`goToStep('history'); chooseAnswer('history', 'none');`);
     if (state === 'urgent') run(`goToStep('stakes'); chooseAnswer('stakes', 'privileged');`);
     if (['checklist', 'conclude', 'record'].includes(state)) run(`
         say('stakes', 'none', 'j.doe is a standard user in Sales. WS-042 is a laptop.'); say('real', 'real', 'Raw event matches the parsed fields.'); say('statement', 'written');
-        say('history', 'none', 'SIEM and tickets, 90 days.', { covered: true }); say('reason', 'none', 'IT has no such job.'); say('type', 'process');
+        say('history', 'none', 'SIEM and tickets, 90 days.', { covered: true }); say('reason', 'none', 'IT has no such job.'); say('type', 'other');
         say('lookup', 'clean'); say('baseline', 'unknown', 'The EDR keeps 7 days.'); say('around', 'bad', 'invoice.docm was opened at 09:11.'); say('others', 'none', 'Searched all EDR hosts for the address.', { covered: true });
         say('verdict', 'malicious', 'The download matches what we expected if malicious.'); say('reach', 'limited', 'No remote logons from WS-042.', { covered: true }); say('entry', 'known', 'Phishing message with invoice.docm.');
         setOutcome('malicious'); app.case.confidence = 'high'; put('reasoning', 'Word started an encoded download right after a macro document from an unknown sender was opened.');

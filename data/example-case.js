@@ -163,6 +163,15 @@ totaltriageData('example-case', {
         "evidence": "Searched again at 16:30 UTC: no sign-in, background sign-in, or rule from an unknown address since 10:20.",
         "covered": true,
         "at": "2026-12-29T11:12:00.000Z"
+      },
+      {
+        "playbook": "identity.suspicious-signin",
+        "step": "fraud",
+        "answer": "none",
+        "basis": "seen",
+        "evidence": "The finance team found no payment and no changed bank details since 08:43 UTC. Both suppliers were called and got no strange request.",
+        "covered": true,
+        "at": "2026-12-29T11:20:00.000Z"
       }
     ],
     "fields": {

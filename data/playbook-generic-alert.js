@@ -8,7 +8,7 @@ totaltriageData('playbook-generic-alert', {
       "id": "generic.alert",
       "title": "Any alert",
       "about": "Use it when no specific playbook fits, or when you do not know yet what you are looking at.",
-      "version": 1,
+      "version": 2,
       "reviewed": "2026-12-31",
       "match": { "words": ["alert"], "entities": [] },
       "sources": [
@@ -81,7 +81,7 @@ totaltriageData('playbook-generic-alert', {
             "Isolating a workstation is routine. Isolating a server or a domain controller can stop the business."
           ],
           "answers": [
-            { "id": "ransomware", "label": "Ransomware signs", "go": "real", "finding": "Signs of ransomware are present.", "urgent": ["ransomware"] },
+            { "id": "ransomware", "label": "Ransomware signs", "go": "playbook:endpoint.ransomware", "else": "real", "finding": "Signs of ransomware are present.", "urgent": ["ransomware"] },
             { "id": "privileged", "label": "A privileged account or a critical system", "go": "real", "finding": "A privileged account or a critical system is involved.", "urgent": ["privileged"] },
             { "id": "sensitive", "label": "Sensitive data was accessed", "go": "real", "finding": "Sensitive data was accessed.", "urgent": ["sensitive"] },
             { "id": "none", "label": "I checked, and none of these", "go": "real", "finding": "No privileged account, critical system, ransomware sign, or sensitive data is involved." },
@@ -187,6 +187,8 @@ totaltriageData('playbook-generic-alert', {
             { "id": "email", "label": "An email message", "go": "playbook:email.phishing", "else": "lookup", "finding": "The activity is about an email message." },
             { "id": "malware", "label": "A malicious or unknown file", "go": "playbook:endpoint.malware", "else": "lookup", "finding": "The activity is about a file on an endpoint." },
             { "id": "process", "label": "A process or a command line", "go": "playbook:endpoint.suspicious-process", "else": "lookup", "finding": "The activity is about a process or a command line." },
+            { "id": "ransomware", "label": "Encrypted files, a ransom note, or deleted backups", "go": "playbook:endpoint.ransomware", "else": "lookup", "finding": "The activity is about encrypted files, a ransom note, or deleted backups.", "urgent": ["ransomware"] },
+            { "id": "payment", "label": "A payment, an invoice, or changed bank details", "go": "playbook:email.bec", "else": "lookup", "finding": "The activity is about a payment, an invoice, or changed bank details." },
             { "id": "data", "label": "Data leaving the organization", "go": "playbook:data.exfiltration", "else": "lookup", "finding": "The activity is about data leaving the organization." },
             { "id": "web", "label": "An attack on a web server or application", "go": "playbook:web.exploitation", "else": "lookup", "finding": "The activity is about a web server or application." },
             { "id": "cloud", "label": "Cloud keys, roles, or resources", "go": "playbook:cloud.credential-abuse", "else": "lookup", "finding": "The activity is about cloud credentials or resources." },
