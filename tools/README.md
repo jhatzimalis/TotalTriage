@@ -13,16 +13,18 @@ EDGE="C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"; ROOT="$(cyg
 Runs the tests in six parts at the same time. Use fewer on a computer with less than 8 cores:
 
 ```
-for i in 1 2 3 4 5 6; do "$EDGE" --headless=new --disable-gpu --no-first-run --allow-file-access-from-files --user-data-dir="$TMPDIR_W/tt-run-$RANDOM-$i" --virtual-time-budget=60000 --dump-dom "file:///$ROOT/tools/selftest.html?part=$i/6" 2>/dev/null | sed '/<iframe id="app"/,$d' | sed -n '/<pre id="out">/,$p' & done; wait
+for i in 1 2 3 4 5 6; do "$EDGE" --headless=new --disable-gpu --no-first-run --disable-popup-blocking --allow-file-access-from-files --user-data-dir="$TMPDIR_W/tt-run-$RANDOM-$i" --virtual-time-budget=60000 --dump-dom "file:///$ROOT/tools/selftest.html?part=$i/6" 2>/dev/null | sed '/<iframe id="app"/,$d' | sed -n '/<pre id="out">/,$p' & done; wait
 ```
 
 Each part prints `RESULT: PASS n / FAIL m`, then one line per failure. All six must appear. `DID NOT FINISH` means the time budget is too low, or a test waits for something headless Edge never does. Without `?part=`, one run does all tests.
 
 - The playbook tests run over every file in `data/`, so a new playbook is covered as soon as `index.html` loads it.
-- Two tests compare with `../TotalOSINT/` (the `SHARED` blocks) and `../ECOSYSTEM.md` (recipe and playbook IDs). They pass without checking when those are not there.
+- `--disable-popup-blocking` is for the handoff tests, which open a real window.
+- Three tests use `../TotalOSINT/` (the `SHARED` blocks), `../ECOSYSTEM.md` (recipe and playbook IDs), and `../TotalHunt/` (it takes a packet at the right recipe). They pass without checking when those are not there.
 - The Markdown tests read the export back with a small CommonMark reader in the test page. They don't use the renderer of a ticket system.
 - `?records=markdown` (or `text`) prints the case record of one full walk to each outcome. Add `&escalate=1` for the escalation.
 - `?templates=markdown` (or `text`) prints the example case with each built-in template, and then escalated.
+- `?prompt=analyze` (or `results`, `challenge`, `report`) prints the AI prompt for the example case.
 - `?example=1` prints the example case as questions and answers, then its record.
 
 ## Screenshots
@@ -36,6 +38,7 @@ Each part prints `RESULT: PASS n / FAIL m`, then one line per failure. All six m
 - `theme`: `dark` or `light`. `accent`: an accent color, such as `teal`.
 - `state`: `start`, `intake`, `example` (the example case at one step), `step`, `absence` (nothing found, coverage open), `urgent`, `checklist`, `conclude`, `record`, `case` and `path` (the panes on a narrow screen), `settings`, `warning`, or `guide`.
 - `state=sections`: the record with its section switches, a note, and edited text. `state=template`: the template editor, and with `id=escalation` the escalation template.
+- `state=ai`: the AI page with an answer. `state=packet`: values from another app. `state=sent`: a tool step, and a handoff without an answer.
 - `state=playbook&id=email.phishing&step=sender`: one step of any playbook.
 - `escalate=1` and `format=text`: for `state=record`.
 - `to`: a CSS selector to scroll to.

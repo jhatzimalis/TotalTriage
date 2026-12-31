@@ -7,7 +7,7 @@ totaltriageData('playbook-endpoint-ransomware', {
       "id": "endpoint.ransomware",
       "title": "Ransomware",
       "about": "Encrypted files, a ransom note, or the steps just before it, such as deleted shadow copies and stopped security tools.",
-      "version": 1,
+      "version": 2,
       "reviewed": "2026-12-31",
       "match": {
         "words": [
@@ -28,7 +28,13 @@ totaltriageData('playbook-endpoint-ransomware', {
         "https://attack.mitre.org/techniques/T1490/",
         "https://attack.mitre.org/techniques/T1685/",
         "https://attack.mitre.org/techniques/T1567/002/",
-        "https://attack.mitre.org/techniques/T1003/001/"
+        "https://attack.mitre.org/techniques/T1003/001/",
+        "https://www.cyber.gc.ca/en/guidance/ransomware-how-prevent-and-recover-itsap00099",
+        "https://www.cyber.gc.ca/en/incident-management",
+        "https://antifraudcentre-centreantifraude.ca/report-signalez-eng.htm",
+        "https://www.priv.gc.ca/en/privacy-topics/privacy-for-businesses/privacy-breaches-at-your-business/gd_pb_201810/",
+        "https://www.legisquebec.gouv.qc.ca/en/document/cs/p-39.1",
+        "https://www.international.gc.ca/world-monde/international_relations-relations_internationales/sanctions/essential-informations-essentielles.aspx?lang=eng"
       ],
       "start": "trigger",
       "steps": {
@@ -169,6 +175,9 @@ totaltriageData('playbook-endpoint-ransomware', {
           ],
           "tools": [
             { "app": "totalhunt", "recipe": "network.traffic.by-indicator", "label": "Firewall or proxy traffic to an indicator", "use": ["ip", "host"], "lookFor": "Connections from affected hosts after the time of isolation." }
+          ],
+          "vendor": [
+            "Canada: the Cyber Centre says the same: take the devices offline, and do not power them down once they are isolated, so that evidence is kept (ITSAP.00.099)."
           ],
           "answers": [
             { "id": "all", "label": "Yes, all that we know of", "go": "core", "finding": "All systems known to be affected are cut off from the network." },
@@ -364,6 +373,9 @@ totaltriageData('playbook-endpoint-ransomware', {
           "tools": [
             { "app": "totalosint", "label": "Look up indicators", "use": ["hash", "domain"], "lookFor": "Reports that name the group and its usual tools." }
           ],
+          "vendor": [
+            "Canada: report it to the local police, to the Canadian Anti-Fraud Centre (reportcyberandfraud.canada.ca or 1-888-495-8501), and to the Canadian Centre for Cyber Security (My Cyber Portal or contact@cyber.gc.ca)."
+          ],
           "answers": [
             { "id": "tool", "label": "Yes, and a tool exists", "go": "theft", "finding": "The ransomware is identified, and a decryption tool exists." },
             { "id": "none", "label": "Yes, and no tool was found", "go": "theft", "finding": "The ransomware is identified, and no decryption tool was found." },
@@ -392,6 +404,7 @@ totaltriageData('playbook-endpoint-ransomware', {
             { "app": "totalhunt", "recipe": "cloud.storage.access", "label": "Bulk reads or downloads from storage", "use": ["user"], "lookFor": "Bulk downloads from cloud storage." }
           ],
           "vendor": [
+            "Canada: under the federal private-sector law (PIPEDA), a breach that creates a real risk of significant harm must be reported to the Privacy Commissioner, and the affected people told, as soon as feasible. A record is kept of every breach. Quebec has its own law, with prompt notice to the Commission d'accès à l'information and a register. Other rules can apply to public bodies, health data, and some provinces. Legal or privacy decides.",
             "ATT&CK: T1567.002, Exfiltration to Cloud Storage. CISA names Rclone, Rsync, and web storage services as common tools."
           ],
           "coverage": "Outgoing traffic was recorded for the affected servers, for at least some weeks before the encryption",
@@ -521,6 +534,7 @@ totaltriageData('playbook-endpoint-ransomware', {
             "A paid ransom does not guarantee working files. Payment is a decision for management with legal, because it can also break sanctions law."
           ],
           "vendor": [
+            "Canada: the Cyber Centre says to contact the local police, and that paying does not guarantee access to your data. Canadian sanctions law applies to everyone in Canada and to Canadians abroad, so legal checks who would be paid.",
             "United States: a payment to a sanctioned group can lead to penalties, also if the payer did not know who it was (OFAC advisory, September 2021)."
           ],
           "answers": [
@@ -578,7 +592,7 @@ totaltriageData('playbook-endpoint-ransomware', {
           "needs": ["trigger", "ongoing", "real", "lead", "isolated", "core", "backups", "size", "source", "evidence", "variant", "theft", "entry", "accounts", "foothold", "restore", "after"],
           "actions": [
             { "id": "tell-authorities", "text": "Ask legal which authorities, customers, and partners have to be told, and by when." },
-            { "id": "tell-police", "text": "Report it to the police or the national cyber security office. They may know a decryption tool." },
+            { "id": "tell-police", "text": "Report it to the police and the national cyber security office. They may know a decryption tool." },
             { "id": "rebuild-systems", "text": "Rebuild affected systems from trusted images, in the order of the business.", "destroys": "All evidence on the disk is lost. Save what you need first." },
             { "id": "reset-all", "text": "Reset the passwords in the order of the identity team: administrators, service accounts, then everyone." },
             { "id": "offline-backups", "text": "Ask for backups that no domain account can delete, and for regular restore tests." }

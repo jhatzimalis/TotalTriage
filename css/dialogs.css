@@ -55,3 +55,10 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .import-errors { margin: 8px 0 0; overflow-wrap: anywhere; }
 .import-errors li { padding: 2px 0 2px 8px; border-left: 3px solid var(--warning); margin-bottom: 4px; }
 .modal-actions { padding: 10px 15px; border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+
+/* === CSS: Handoff Window === */
+.packet { font-size: 0.85rem; line-height: 1.5; overflow-wrap: anywhere; }
+.packet p { margin: 0 0 10px; }
+.packet-entities { list-style: none; margin: 10px 0; padding: 0; max-height: 260px; overflow-y: auto; }
+.packet-entities li { padding: 5px 0; border-top: 1px solid var(--border); }
+.packet-note { white-space: pre-wrap; max-height: 160px; overflow-y: auto; }

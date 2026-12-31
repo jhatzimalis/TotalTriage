@@ -7,7 +7,7 @@ totaltriageData('playbook-email-bec', {
       "id": "email.bec",
       "title": "Payment fraud by email (BEC)",
       "about": "A false invoice, changed bank details, a request in the name of a director, or a salary redirect. Often called business email compromise.",
-      "version": 1,
+      "version": 2,
       "reviewed": "2026-12-31",
       "match": {
         "words": [
@@ -29,7 +29,11 @@ totaltriageData('playbook-email-bec', {
         "https://attack.mitre.org/techniques/T1583/001/",
         "https://attack.mitre.org/techniques/T1114/003/",
         "https://attack.mitre.org/techniques/T1564/008/",
-        "https://attack.mitre.org/techniques/T1534/"
+        "https://attack.mitre.org/techniques/T1534/",
+        "https://rcmp.ca/en/federal-policing/cybercrime/cyber-features/business-email-compromise",
+        "https://antifraudcentre-centreantifraude.ca/report-signalez-eng.htm",
+        "https://www.priv.gc.ca/en/privacy-topics/privacy-for-businesses/privacy-breaches-at-your-business/gd_pb_201810/",
+        "https://www.legisquebec.gouv.qc.ca/en/document/cs/p-39.1"
       ],
       "start": "trigger",
       "steps": {
@@ -91,6 +95,9 @@ totaltriageData('playbook-email-bec', {
           "traps": [
             "The person who paid may be afraid to say so. Ask kindly, and ask the bank records too.",
             "Several small payments can hide one large loss."
+          ],
+          "vendor": [
+            "Canada: the RCMP says to tell your financial institution at once, with the amount and the account it went to, to ask for a recall, and to ask it to contact the receiving bank. Report it to the local police as BEC or wire fraud, to the Canadian Anti-Fraud Centre (reportcyberandfraud.canada.ca or 1-888-495-8501), and to the Canadian Centre for Cyber Security (contact@cyber.gc.ca)."
           ],
           "coverage": "The finance team checked payments and changes of bank details since the first message, not only the one in the report",
           "answers": [
@@ -433,6 +440,9 @@ totaltriageData('playbook-email-bec', {
           ],
           "traps": [
             "Do not write to a partner's mailbox that may be stolen. The attacker reads it too."
+          ],
+          "vendor": [
+            "Canada: under the federal private-sector law (PIPEDA), a breach that creates a real risk of significant harm must be reported to the Privacy Commissioner, and the affected people told, as soon as feasible. A record is kept of every breach. Quebec has its own law, with prompt notice to the Commission d'accès à l'information and a register. Other rules can apply to public bodies, health data, and some provinces. Legal or privacy decides."
           ],
           "answers": [
             { "id": "all", "label": "Yes, everyone on the list was told", "go": "after", "finding": "The partner, legal, and the affected teams were told." },

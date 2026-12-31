@@ -5,15 +5,7 @@ function init() {
     setupListeners();
     renderAll();
     applyDeepLink();
-}
-
-// #pb=<playbook ID>. It never replaces an open case.
-function applyDeepLink() {
-    const id = new URLSearchParams(location.hash.slice(1)).get('pb');
-    if(id === null) return;
-    if(!app.playbooks.has(id)) return showToast(isPlaybookId(id) ? `This copy has no playbook "${id}". Add it in Settings.` : 'The link does not name a playbook.', 'warning');
-    if(hasCase()) return showToast('A case is open. Choose the playbook under Other playbooks.', 'warning');
-    startNewCase(id);
+    startReceiving();
 }
 
 function setupListeners() {

@@ -29,6 +29,10 @@ const fieldBlocks = (...ids) => ids.filter(id => field(id).trim()).map(id => ({
     label: FIELDS[id].label.replace(/ \(UTC\)$|…$/, ''), text: FIELDS[id].type === 'time' ? showTime(field(id)) : field(id).trim(), code: FIELDS[id].type === 'code'
 }));
 
+// What the user took over from an AI answer. It is an assumption until they confirmed it with evidence.
+const aiBlocks = confirmed => app.case.aiStatements.filter(s => s.confirmed === confirmed).map(s => confirmed
+    ? { label: 'Suggested by an AI tool, confirmed', text: `${s.text}\nEvidence: ${s.evidence.trim()}` } : { label: 'From an AI tool, not verified', text: s.text });
+
 function answerBlocks(assumed) {
     return allAnswers().filter(({ given, step, answer, missing }) => missing ? !assumed : answer.id !== 'unknown' && !(answer.absence && !given.covered) && (given.basis === 'assumed') === assumed && (step.record !== false || given.evidence.trim()))
         .map(({ given, step, answer, missing }) => {
@@ -75,8 +79,8 @@ const PARTS = {
     entities: { title: 'Entities', build: () => Object.keys(ENTITY_TYPES).flatMap(type => entitiesOf(type)).map(e => ({
         label: e.sub || ENTITY_TYPES[e.type], text: `${e.value} (${[e.verdict !== 'Untriaged' && `verdict: ${e.verdict}`, e.verdict === 'Untriaged' && 'no verdict', e.role && `role: ${ROLES[e.role].toLowerCase()}`].filter(Boolean).join(', ')})${e.note.trim() ? `\n${e.note.trim()}` : ''}` })) },
     timeline: { title: 'Timeline (UTC)', build: () => timelineRows().map(x => ({ label: showTime(x.at), text: `${x.text}${x.recorded ? ` (recorded ${showTime(x.recorded)})` : ''}` })) },
-    findings: { title: 'Findings', build: () => answerBlocks(false) },
-    assumptions: { title: 'Assumptions', build: () => answerBlocks(true) },
+    findings: { title: 'Findings', build: () => [...answerBlocks(false), ...aiBlocks(true)] },
+    assumptions: { title: 'Assumptions', build: () => [...answerBlocks(true), ...aiBlocks(false)] },
     gaps: { title: 'Gaps and skipped checks', build: () => {
         const gaps = caseGaps(), texts = gaps.filter(g => g.kind === 'text');
         return [...gaps.filter(g => g.kind !== 'text').map(g => ({ label: g.label, text: `${g.text}${g.note ? `\n${g.note}` : ''}` })),

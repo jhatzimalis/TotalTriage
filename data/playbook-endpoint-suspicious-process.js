@@ -7,7 +7,7 @@ totaltriageData('playbook-endpoint-suspicious-process', {
       "id": "endpoint.suspicious-process",
       "title": "Suspicious process or command",
       "about": "An unusual command line, script, parent process, or remote access tool on a computer or server.",
-      "version": 1,
+      "version": 2,
       "reviewed": "2026-12-31",
       "match": {
         "words": [
@@ -39,7 +39,9 @@ totaltriageData('playbook-endpoint-suspicious-process', {
         "https://attack.mitre.org/techniques/T1053/005/",
         "https://attack.mitre.org/techniques/T1543/003/",
         "https://attack.mitre.org/techniques/T1547/001/",
-        "https://attack.mitre.org/techniques/T1685/"
+        "https://attack.mitre.org/techniques/T1685/",
+        "https://www.priv.gc.ca/en/privacy-topics/privacy-for-businesses/privacy-breaches-at-your-business/gd_pb_201810/",
+        "https://www.legisquebec.gouv.qc.ca/en/document/cs/p-39.1"
       ],
       "start": "trigger",
       "steps": {
@@ -476,6 +478,9 @@ totaltriageData('playbook-endpoint-suspicious-process', {
           "tools": [
             { "app": "totalhunt", "recipe": "endpoint.logon.activity", "label": "Local, remote, and RDP logons on a host", "use": ["host", "user"], "lookFor": "Logons from an affected host to others." },
             { "app": "totalhunt", "recipe": "network.egress.volume", "label": "Unusual outbound volume", "use": ["host"], "lookFor": "Large transfers after the first bad command." }
+          ],
+          "vendor": [
+            "Canada: under the federal private-sector law (PIPEDA), a breach that creates a real risk of significant harm must be reported to the Privacy Commissioner, and the affected people told, as soon as feasible. A record is kept of every breach. Quebec has its own law, with prompt notice to the Commission d'accès à l'information and a register. Other rules can apply to public bodies, health data, and some provinces. Legal or privacy decides."
           ],
           "coverage": "Logon and process logs cover every affected host and account since the first bad event",
           "answers": [

@@ -8,13 +8,17 @@ totaltriageData('playbook-generic-alert', {
       "id": "generic.alert",
       "title": "Any alert",
       "about": "Use it when no specific playbook fits, or when you do not know yet what you are looking at.",
-      "version": 2,
+      "version": 3,
       "reviewed": "2026-12-31",
       "match": { "words": ["alert"], "entities": [] },
       "sources": [
         "https://www.cisa.gov/stopransomware/ive-been-hit-ransomware",
         "https://learn.microsoft.com/en-us/defender-office-365/responding-to-a-compromised-email-account",
-        "https://csrc.nist.gov/pubs/sp/800/61/r3/final"
+        "https://csrc.nist.gov/pubs/sp/800/61/r3/final",
+        "https://www.cyber.gc.ca/en/incident-management",
+        "https://antifraudcentre-centreantifraude.ca/report-signalez-eng.htm",
+        "https://www.priv.gc.ca/en/privacy-topics/privacy-for-businesses/privacy-breaches-at-your-business/gd_pb_201810/",
+        "https://www.legisquebec.gouv.qc.ca/en/document/cs/p-39.1"
       ],
       "start": "trigger",
       "steps": {
@@ -340,6 +344,10 @@ totaltriageData('playbook-generic-alert', {
           "tools": [
             { "app": "totalhunt", "recipe": "endpoint.logon.activity", "label": "Local, remote, and RDP logons on a host", "use": ["host", "user"], "lookFor": "Logons from an affected host to others." },
             { "app": "totalhunt", "recipe": "network.egress.volume", "label": "Unusual outbound volume", "use": ["host"], "lookFor": "Large transfers after the first bad event." }
+          ],
+          "vendor": [
+            "Canada: under the federal private-sector law (PIPEDA), a breach that creates a real risk of significant harm must be reported to the Privacy Commissioner, and the affected people told, as soon as feasible. A record is kept of every breach. Quebec has its own law, with prompt notice to the Commission d'accès à l'information and a register. Other rules can apply to public bodies, health data, and some provinces. Legal or privacy decides.",
+            "Canada: report it to the local police, to the Canadian Anti-Fraud Centre (reportcyberandfraud.canada.ca or 1-888-495-8501), and to the Canadian Centre for Cyber Security (My Cyber Portal or contact@cyber.gc.ca)."
           ],
           "coverage": "Logon and data access logs cover every affected account and host since the first bad event",
           "answers": [

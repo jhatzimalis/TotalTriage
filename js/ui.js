@@ -105,6 +105,7 @@ function fieldControl(id) {
 // === JS: Page Frame ===
 function setView(view, focus = true) {
     app.view = view;
+    if(view === 'ai') app.ai.fence = newFence();
     app.tab = 'main';
     renderAll();
     document.querySelector('.pane-center').scrollTop = 0;
@@ -250,24 +251,21 @@ function nextLabel(answer) {
 }
 
 // === JS: Tool Links ===
-// Only public recipe IDs go into the address. Entities are never sent.
-function siblingUrl(name, recipe) {
-    const disk = location.protocol === 'file:';
-    return new URL(`../${name}/${disk ? 'index.html' : ''}${recipe ? `#r=${recipe}` : ''}`, location.href.split(/[?#]/)[0]).href;
-}
+// Opens the recipe with the entities of the case that fit it. js/handoff.js does the sending.
 function toolRow(t) {
-    const hunt = t.app === 'totalhunt', name = hunt ? 'TotalHunt' : 'TotalOSINT';
-    const have = t.use.length ? [...app.case.entities.values()].filter(e => t.use.includes(e.type)).length : 0;
-    return h('li', {}, h('button', { class: 'link-btn', onclick: () => openExternal(siblingUrl(name, t.recipe)) }, `${hunt ? 'Open query' : 'Open'}: ${t.label || t.recipe || name}`),
-        h('div', { class: 'field-hint' }, `${name}${t.recipe ? ` · ${t.recipe}` : ''}${t.use.length ? ` · fill in: ${t.use.map(x => ENTITY_TYPES[x].toLowerCase()).join(', ')}${have ? ` (${have} in this case)` : ''}` : ''}`),
+    const { name } = SIBLINGS[t.app], { send, skip } = entitiesFor(t.use), hunt = t.app === 'totalhunt';
+    const some = list => `${list.slice(0, 5).map(e => displayText(e.value)).join(', ')}${list.length > 5 ? ` and ${list.length - 5} more` : ''}`;
+    const hint = send.length ? `Sends: ${some(send)}${skip.length ? `. Not sent, marked Clean: ${some(skip)}` : ''}` : t.use.length ? `Nothing to send yet. Fill in there, or add here first: ${t.use.map(x => ENTITY_TYPES[x].toLowerCase()).join(', ')}` : '';
+    return h('li', {}, h('button', { class: 'link-btn', 'data-key': `tool:${t.app}:${t.recipe || t.label}`, onclick: () => openSibling(t.app, entitiesFor(t.use).send, t.recipe) }, `${hunt ? 'Open query' : 'Open'}: ${t.label || t.recipe || name}`),
+        h('div', { class: 'field-hint' }, `${name}${t.recipe ? ` · ${t.recipe}` : ''}`), hint && h('div', { class: 'field-hint' }, hint),
         h('div', {}, h('b', {}, 'Look for: '), t.lookFor));
 }
 
 // === JS: Views ===
 function renderView() {
     const box = byId('view');
-    const build = { start: startView, intake: intakeView, step: stepView, checklist: checklistView, conclude: concludeView, record: recordView, template: templateView }[app.view];
-    keepFocus(box, () => { box.replaceChildren(...build().flat().filter(Boolean)); refreshIntake(); });
+    const build = { start: startView, intake: intakeView, step: stepView, checklist: checklistView, conclude: concludeView, record: recordView, ai: aiView, template: templateView }[app.view];
+    keepFocus(box, () => { box.replaceChildren(...build().flat().filter(Boolean)); refreshIntake(); refreshAi(); });
     box.dataset.view = app.view;
     flagSecrets(box);
 }
@@ -488,6 +486,7 @@ function replaceEdits(next) {
     showWarningModal('Replace the record text you edited?\n\nIt is written again from the case, and your edits are lost.', () => { app.edited = null; next(); });
 }
 function refreshRecord() {
+    if(app.view === 'ai') return scheduleAi();
     if(app.view !== 'record' || !byId('record-text')) return;
     const record = buildRecord();
     if(!app.edited) byId('record-text').value = record.text;
@@ -532,8 +531,9 @@ function showEntities() {
 function renderEntities() {
     const list = [...app.case.entities], box = byId('entity-list');
     byId('entity-count').textContent = list.length ? ` (${list.length})` : '';
+    byId('entity-send').classList.toggle('hidden', !list.length);
     keepFocus(box, () => box.replaceChildren(...list.map(([key, e], i) => {
-        const name = displayText(e.value), set = patch => { Object.assign(e, patch); app.dirty = true; renderCaseBar(); refreshRecord(); };
+        const name = displayText(e.value), set = patch => { Object.assign(e, patch); app.dirty = true; renderCaseBar(); refreshRecord(); if(patch.verdict && app.view === 'step') renderView(); };
         return h('li', { class: 'entity' }, h('div', { class: 'entity-head' }, h('span', { class: 'tag' }, e.sub || ENTITY_TYPES[e.type]), h('span', { class: 'entity-value' }, name), secretTag(e.value),
             h('button', { class: 'chip-x', 'aria-label': `Remove ${name}`, title: 'Remove', 'data-key': `remove:${i}`, onclick: () => { app.case.entities.delete(key); app.dirty = true; renderAll(); if(!focusKey(box, `remove:${Math.max(0, i - 1)}`)) byId('entity-input').focus(); } }, '×')),
             h('div', { class: 'entity-row' }, choices(e.verdict, Object.fromEntries(VERDICTS.map(v => [v, v])), v => set({ verdict: v }), { 'data-key': `verdict:${i}`, 'aria-label': `Verdict: ${name}` }),
@@ -555,12 +555,17 @@ function addParts(parts, rejected = []) {
     if(added) app.dirty = true;
     return added;
 }
+// One name per line, or a list as TotalOSINT writes it: commas, "or", "and", bullets, and quotes.
+function splitList(text, type) {
+    if(['process', 'file'].includes(type)) return text.split(/\r?\n/).map(trimSpaces);
+    return text.split(/[\r\n,;]|[ \t]+(?:or|and)[ \t]+/i).map(s => trimSpaces(trimSpaces(s).replace(/^[-*][ \t]+/, '')).replace(/^(["'`])(.*)\1$/, '$2'));
+}
 // Adds the entities in a text. Detect finds indicators anywhere in it, the other types take one per line or comma.
 function addEntities(text, type) {
     if(text.length > LIMITS.paste) return { added: 0, rejected: [`The text is too long (limit ${LIMITS.paste} characters).`] };
     const rejected = [];
     const parts = type === 'detect' ? tokenize(text).map(t => ({ type: t.cat, sub: t.sub, value: t.val }))
-        : text.split(['process', 'file'].includes(type) ? /\r?\n/ : /[\r\n,;]/).map(trimSpaces).filter(Boolean).map(raw => cleanEntity(type, raw) || (rejected.push(`${showCodes(raw.slice(0, 80))} is not a ${ENTITY_TYPES[type].toLowerCase()} name`), null)).filter(Boolean);
+        : splitList(text, type).filter(Boolean).map(raw => cleanEntity(type, raw) || (rejected.push(`${showCodes(raw.slice(0, 80))} is not a ${ENTITY_TYPES[type].toLowerCase()} name`), null)).filter(Boolean);
     const added = addParts(parts, rejected);
     if(!parts.length && !rejected.length) rejected.push('No indicators found. For a user, host, process, or file, choose the type.');
     return { added, rejected };
@@ -568,6 +573,7 @@ function addEntities(text, type) {
 function submitEntities() {
     const input = byId('entity-input');
     if(!input.value.trim()) return input.focus();
+    if(looksLikePacket(input.value)) { receivePacket(input.value); if(packet) input.value = ''; return; }
     const { added, rejected } = addEntities(input.value, byId('entity-type').value);
     if(added || !rejected.length) input.value = '';
     byId('entity-problems').textContent = rejected.slice(0, 3).join(' ') + (rejected.length > 3 ? ` And ${rejected.length - 3} more.` : '');

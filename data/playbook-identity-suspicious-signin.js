@@ -8,7 +8,7 @@ totaltriageData('playbook-identity-suspicious-signin', {
       "id": "identity.suspicious-signin",
       "title": "Suspicious sign-in",
       "about": "Impossible travel, an unfamiliar place or device, a password spray, unexpected MFA prompts, or a stolen session.",
-      "version": 2,
+      "version": 3,
       "reviewed": "2026-12-31",
       "match": {
         "words": [
@@ -30,7 +30,9 @@ totaltriageData('playbook-identity-suspicious-signin', {
         "https://attack.mitre.org/techniques/T1557/",
         "https://attack.mitre.org/techniques/T1539/",
         "https://attack.mitre.org/techniques/T1110/003/",
-        "https://attack.mitre.org/techniques/T1621/"
+        "https://attack.mitre.org/techniques/T1621/",
+        "https://www.priv.gc.ca/en/privacy-topics/privacy-for-businesses/privacy-breaches-at-your-business/gd_pb_201810/",
+        "https://www.legisquebec.gouv.qc.ca/en/document/cs/p-39.1"
       ],
       "start": "trigger",
       "steps": {
@@ -578,6 +580,9 @@ totaltriageData('playbook-identity-suspicious-signin', {
           "tools": [
             { "app": "totalhunt", "recipe": "email.mailbox.access", "label": "Mailbox items accessed or sent", "use": ["user"], "lookFor": "Counts, folders, and signs of a full synchronization." },
             { "app": "totalhunt", "recipe": "cloud.storage.access", "label": "Bulk reads or downloads from storage", "use": ["user"], "lookFor": "Many files in a short time." }
+          ],
+          "vendor": [
+            "Canada: under the federal private-sector law (PIPEDA), a breach that creates a real risk of significant harm must be reported to the Privacy Commissioner, and the affected people told, as soon as feasible. A record is kept of every breach. Quebec has its own law, with prompt notice to the Commission d'accès à l'information and a register. Other rules can apply to public bodies, health data, and some provinces. Legal or privacy decides."
           ],
           "coverage": "Mail, file, and app logs cover the account for the whole time the attacker had access",
           "answers": [

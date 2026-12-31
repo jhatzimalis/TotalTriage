@@ -7,7 +7,7 @@ totaltriageData('playbook-email-phishing', {
       "id": "email.phishing",
       "title": "Phishing message",
       "about": "A reported or detected message with a harmful link, QR code, file, or request, or a click on one.",
-      "version": 1,
+      "version": 2,
       "reviewed": "2026-12-31",
       "match": {
         "words": [
@@ -29,7 +29,10 @@ totaltriageData('playbook-email-phishing', {
         "https://attack.mitre.org/techniques/T1566/",
         "https://attack.mitre.org/techniques/T1566/001/",
         "https://attack.mitre.org/techniques/T1566/002/",
-        "https://attack.mitre.org/techniques/T1204/004/"
+        "https://attack.mitre.org/techniques/T1204/004/",
+        "https://www.cyber.gc.ca/en/guidance/spotting-malicious-email-messages-itsap00100",
+        "https://antifraudcentre-centreantifraude.ca/report-signalez-eng.htm",
+        "https://www.cyber.gc.ca/en/guidance/ransomware-how-prevent-and-recover-itsap00099"
       ],
       "start": "trigger",
       "steps": {
@@ -433,6 +436,9 @@ totaltriageData('playbook-email-phishing', {
             { "app": "totalhunt", "recipe": "identity.app.consent", "label": "App consents and new app credentials", "use": ["user"], "lookFor": "An app that was accepted after the click." },
             { "app": "totalhunt", "recipe": "endpoint.process.tree", "label": "A process, its parents, and its children", "use": ["host"], "lookFor": "Programs started by the mail program, the browser, or a script." }
           ],
+          "vendor": [
+            "Canada: the Cyber Centre's advice for staff who opened something harmful is to disconnect and power off the device. Its ransomware guide says to leave an isolated device on, because that keeps evidence. With a response team, isolate it and leave it on."
+          ],
           "coverage": "Sign-in and endpoint logs cover every person who may have interacted, from delivery until now",
           "answers": [
             { "id": "signin", "label": "Yes, on an account", "go": "verdict", "finding": "Activity after the message shows that someone else used an account.", "urgent": ["active"] },
@@ -508,6 +514,9 @@ totaltriageData('playbook-email-phishing', {
           "tools": [
             { "app": "totalosint", "label": "Look up indicators", "use": ["domain", "ip"], "lookFor": "Other domains with the same registration, address, or page." },
             { "app": "totalhunt", "recipe": "network.dns.by-domain", "label": "DNS lookups for a domain", "use": ["domain"], "lookFor": "Lookups of related domains." }
+          ],
+          "vendor": [
+            "Canada: phishing can be reported to the Canadian Centre for Cyber Security and to the Canadian Anti-Fraud Centre (reportcyberandfraud.canada.ca). If the message is criminal, also tell the local police, and keep the original."
           ],
           "coverage": "Mail and web or DNS logs were searched for the pattern, not only for the known domain",
           "answers": [

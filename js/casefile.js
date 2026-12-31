@@ -10,6 +10,7 @@ function makeCaseFile() {
         actions: [...c.actions].map(([key, a]) => ({ playbook: key.slice(0, key.lastIndexOf('/')), id: key.slice(key.lastIndexOf('/') + 1), ...a })),
         ownActions: c.ownActions, signs: Object.fromEntries(c.signs),
         outcome: c.outcome, confidence: c.confidence, tested: c.tested, template: c.template, escalate: c.escalate,
+        aiStatements: c.aiStatements,
         recordSections: [...c.sections].map(([key, s]) => ({ key, ...s }))
     } };
 }
@@ -90,6 +91,12 @@ function cleanCase(raw) {
     c.tested = pick(raw.tested, TESTED, 'check of the opposite');
     if(isTemplateId(raw.template)) { if(app.templates.has(raw.template) && !templateOf(raw.template).layer) c.template = raw.template; else skip('report template this copy does not have'); }
     c.escalate = raw.escalate === true;
+    list(raw.aiStatements, 'AI statement').forEach(s => {
+        const t = text(s.text, LIMITS.long, 'AI statement'), evidence = text(s.evidence, LIMITS.long, 'evidence text');
+        if(!t) return skip('AI statement');
+        // A statement counts as confirmed only with the evidence for it.
+        c.aiStatements.push({ text: t, confirmed: s.confirmed === true && !!evidence.trim(), evidence, at: time(s.at) });
+    });
     list(raw.recordSections, 'record section').forEach(s => {
         if(!isSectionKey(s.key) || c.sections.has(s.key)) return skip('record section');
         const off = s.off === true, note = text(s.note, LIMITS.long, 'section note');
@@ -127,7 +134,9 @@ function saveCase() {
 function resetExports() {
     app.exports = { format: '', defang: null, redact: true };
     app.edited = null;
+    app.ai = newAi(app.ai);
     openNotes.clear();
+    clearHandoffNote();
 }
 // Edits to the record text count until they were copied or downloaded.
 const hasUnsaved = () => app.dirty || !!(app.edited && !app.edited.out);

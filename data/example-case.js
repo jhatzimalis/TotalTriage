@@ -383,6 +383,7 @@ totaltriageData('example-case', {
     "tested": "yes",
     "template": "",
     "escalate": false,
+    "aiStatements": [],
     "recordSections": []
   }
 });

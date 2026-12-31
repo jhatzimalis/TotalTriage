@@ -63,21 +63,21 @@ function withCase(c, fn) {
 
 // The record as text. The escalation goes on top, and the notes under it stay as they are. A preview shows a template
 // by itself, without the switches and notes of the case.
-function buildRecord({ template = currentTemplate(), layer = app.case.escalate ? escalationLayer() : null, format, preview = false } = {}) {
+function buildRecord({ template = currentTemplate(), layer = app.case.escalate ? escalationLayer() : null, format, preview = false, defang: defanged = exportDefang(), redact = app.exports.redact, showAll = false } = {}) {
     if(!template) return { text: '', removed: 0, warnings: ['No report template was loaded. Check data/report-templates.js.'], unplaced: [], lostNotes: [], filled: new Set() };
     const unknown = [], noted = new Set(), own = preview ? new Map() : app.case.sections;
     const built = Object.fromEntries(Object.keys(PARTS).map(p => [p, PARTS[p].build().filter(b => b.text)]));
     const filled = new Set(Object.keys(PARTS).filter(p => built[p].length));
     const read = t => t.sections.map(s => {
         const key = sectionKey(s), mine = own.get(key);
-        if(mine?.off) return { blocks: [] };
+        if(mine?.off) return { blocks: [] }; // showAll is for the AI prompt: it names empty sections too
         const blocks = s.part ? [...built[s.part]] : [{ plain: true, text: fillPlaceholders(s.text, unknown) }].filter(b => b.text.trim());
         if(mine?.note.trim() && !noted.has(key)) blocks.push({ plain: true, text: mine.note.trim() });
         noted.add(key);
-        if(!blocks.length && t.showEmpty) blocks.push({ plain: true, text: 'Nothing recorded.' });
+        if(!blocks.length && (t.showEmpty || showAll)) blocks.push({ plain: true, text: 'Nothing recorded.' });
         return { title: s.title, blocks };
     }).filter(s => s.blocks.length);
-    const { text, removed } = writeSections([...(layer ? read(layer) : []), ...read(template)], { format: format || exportFormat(), defang: exportDefang(), redact: app.exports.redact });
+    const { text, removed } = writeSections([...(layer ? read(layer) : []), ...read(template)], { format: format || exportFormat(), defang: defanged, redact });
     // What the case holds and this record has no place for: parts, and notes on sections.
     const placed = new Set([...template.sections, ...(layer?.sections || [])].map(sectionKey));
     const waiting = new Set((escalationLayer()?.sections || []).map(sectionKey)); // back as soon as the case is escalated

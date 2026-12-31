@@ -128,6 +128,7 @@ function applyImport(data, changedCustom) {
     [...Object.keys(KINDS), 'favorites'].forEach(key => { if(data[key]) { app[key] = data[key]; save(key); } });
     if(data.settings || changedCustom !== undefined) {
         app.settings = { ...app.settings, ...data.settings };
+        if(openDialogs.some(d => d.id === 'settings-modal')) renderAddresses();
         if(changedCustom !== undefined) app.settings.unbackedCustom = changedCustom;
         save('settings');
     }

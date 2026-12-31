@@ -48,6 +48,7 @@
         <button data-view="checklist">Checklist</button>
         <button data-view="conclude">Conclude</button>
         <button data-view="record">Record</button>
+        <button data-view="ai">AI</button>
     </div>
     <div class="case-actions">
         <button class="chip-btn urgent-btn hidden" id="urgent-btn" aria-expanded="false" aria-controls="urgent" onclick="toggleUrgent()"><span aria-hidden="true">🚨</span> Urgent<span id="urgent-count"></span></button>
@@ -74,6 +75,7 @@
     <!-- === Center Pane: Urgent Panel and View === -->
     <div class="pane-center" role="region" aria-label="Current page">
         <section class="urgent hidden" id="urgent" aria-label="Urgent"></section>
+        <div class="handoff-note hidden" id="handoff-note" role="status"></div>
         <div class="view" id="view"></div>
     </div>
 
@@ -91,10 +93,14 @@
                     <option value="process">Processes, one per line</option>
                     <option value="file">Files, one per line</option>
                 </select>
-                <textarea class="form-input" id="entity-input" rows="2" aria-label="Entities to add" placeholder="Paste text or a list, defanged or not" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" data-gramm="false"></textarea>
+                <textarea class="form-input" id="entity-input" rows="2" aria-label="Entities to add" placeholder="Paste text, a list, or a handoff" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" data-gramm="false"></textarea>
                 <button class="chip-btn" onclick="submitEntities()">Add entities</button>
                 <p class="problems" id="entity-problems" role="status"></p>
                 <ul class="entity-list" id="entity-list"></ul>
+                <div class="button-row hidden" id="entity-send">
+                    <button class="chip-btn" onclick="sendEntities('totalosint')">Look up in TotalOSINT</button>
+                    <button class="chip-btn" onclick="sendEntities('totalhunt')">Send to TotalHunt</button>
+                </div>
             </details>
             <details class="case-box" open>
                 <summary>Timeline<span id="timeline-count"></span></summary>
@@ -165,6 +171,16 @@
                 </div>
             </div>
             <div>
+                <div class="set-label">Other Total apps</div>
+                <p class="set-note">Where the queries and lookups open. Leave it empty if the folders are next to each other. Online, only an address on this site is opened. From disk, only a file.</p>
+                <label for="totalhunt-url" class="field-label">TotalHunt address</label>
+                <input class="form-input" type="text" id="totalhunt-url" maxlength="500" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" data-gramm="false" placeholder="../TotalHunt/" onchange="setAddress('totalhunt', this.value)">
+                <p class="set-note" id="totalhunt-note" role="status"></p>
+                <label for="totalosint-url" class="field-label">TotalOSINT address</label>
+                <input class="form-input" type="text" id="totalosint-url" maxlength="500" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" data-gramm="false" placeholder="../TotalOSINT/" onchange="setAddress('totalosint', this.value)">
+                <p class="set-note" id="totalosint-note" role="status"></p>
+            </div>
+            <div>
                 <div class="set-label">Custom playbooks and report templates</div>
                 <ul class="custom-list" id="custom-list"></ul>
                 <p style="margin:0 0 10px;"><button class="chip-btn" onclick="openTemplateEditor()">Edit report templates</button></p>
@@ -213,6 +229,7 @@
                 <li><b>Jump anywhere</b> with the path, or work in the <b>Checklist</b>. Changing an answer keeps the work you did.</li>
                 <li><b>Urgent</b> shows containment at any time. It opens by itself when an answer calls for it.</li>
                 <li><b>Conclude</b>, then copy the <b>Record</b> into your ticket. You can switch sections off, add notes, change the text, or make your own report template.</li>
+                <li>If your organization approved an AI tool, <b>AI</b> builds a prompt to copy, with labels instead of names. TotalTriage never contacts one, and the verdict stays yours.</li>
             </ol>
             <h3>Privacy and limits</h3>
             <ul>
@@ -223,6 +240,29 @@
                 <li>TotalTriage cannot protect you from a malicious browser extension, a compromised computer, another page on the same web address (or, from disk, another local HTML file), or a compromised GitHub account.</li>
             </ul>
             <p class="guide-note">Shortcuts on a step: <kbd>1</kbd> to <kbd>9</kbd> choose an answer. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> (<kbd>⌘</kbd>+<kbd>Enter</kbd> on a Mac) goes on. <kbd>Esc</kbd> closes a window.</p>
+        </div>
+    </div>
+</div>
+
+<!-- === Handoff Modal === -->
+<div class="modal-overlay" id="packet-modal">
+    <div role="dialog" aria-modal="true" aria-labelledby="packet-modal-title" aria-describedby="packet-from" class="modal" style="max-width:560px;">
+        <div class="modal-header">
+            <span id="packet-modal-title">Values from another app</span>
+            <button class="icon-btn" title="Close" aria-label="Close" onclick="ignorePacket()">×</button>
+        </div>
+        <div class="modal-body packet">
+            <p id="packet-from"></p>
+            <ul class="import-errors" id="packet-problems"></ul>
+            <ul class="packet-entities" id="packet-entities"></ul>
+            <p class="packet-note" id="packet-note"></p>
+            <p class="set-note" id="packet-where"></p>
+            <label class="field-label" for="packet-playbook">Playbook</label>
+            <select class="form-select" id="packet-playbook"></select>
+        </div>
+        <div class="modal-actions" style="justify-content:flex-end;">
+            <button class="btn-fancy" data-autofocus onclick="ignorePacket()"><div class="btn-fancy-text">Ignore</div></button>
+            <button class="btn-fancy btn-primary" id="packet-use" onclick="usePacket()"><div class="btn-fancy-text">Use</div></button>
         </div>
     </div>
 </div>
@@ -287,6 +327,8 @@
 <script src="./js/storage.js"></script>
 <script src="./js/ui.js"></script>
 <script src="./js/intake.js"></script>
+<script src="./js/handoff.js"></script>
+<script src="./js/ai.js"></script>
 <script src="./js/template-editor.js"></script>
 <script src="./js/dialogs.js"></script>
 <script src="./js/settings.js"></script>

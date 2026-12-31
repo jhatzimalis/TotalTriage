@@ -194,7 +194,7 @@ function cleanPlaybook(raw) {
     }
     if(raw.match !== undefined && !isObject(raw.match)) fail('match must be an object');
     res.match = { words: cleanList(raw.match?.words, fail, 'match.words', 40, 60), entities: cleanChoices(raw.match?.entities, ENTITY_TYPES, fail, 'match.entities') };
-    res.sources = cleanList(raw.sources, fail, 'sources', 20, 500);
+    res.sources = cleanList(raw.sources, fail, 'sources', 30, 500);
     if(!res.sources.every(u => /^https:\/\//.test(u) && urlHost(u))) fail('sources must be https addresses');
 
     if(!isObject(raw.steps)) fail('steps must be an object');
@@ -294,5 +294,15 @@ function pickAllowed(v, allowed, label, fail) {
     });
     return res;
 }
-const cleanSettings = (v, fail) => pickAllowed(v, { teach: [true, false], unbackedCustom: [true, false] }, 'settings', fail);
+// Addresses of the other apps are checked again each time one is opened (siblingUrl).
+function cleanSettings(v, fail) {
+    const res = pickAllowed(v, { teach: [true, false], unbackedCustom: [true, false] }, 'settings', fail);
+    ['huntUrl', 'osintUrl'].forEach(key => {
+        const url = isObject(v) ? v[key] : undefined;
+        if(url === undefined || url === null) return;
+        if(typeof url === 'string' && url.length <= 500 && !badChar(url)) res[key] = url;
+        else fail(`settings "${key}" has an invalid value`);
+    });
+    return res;
+}
 const cleanSuite = (v, fail) => pickAllowed(v, SUITE_VALUES, 'suite', fail);

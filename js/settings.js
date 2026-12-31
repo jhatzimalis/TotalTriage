@@ -1,6 +1,7 @@
 // === JS: Settings ===
 function openSettings() {
     renderCustomList();
+    renderAddresses();
     byId('import-errors').replaceChildren();
     openDialog('settings-modal');
 }
@@ -21,7 +22,7 @@ function applySuite() {
     if(app.view === 'template') renderView();
     if(!hasCase()) return;
     renderCasePane();
-    if(['record', 'checklist'].includes(app.view)) renderView();
+    if(['record', 'checklist', 'step', 'ai'].includes(app.view)) renderView();
 }
 
 // --- Backup, Restore, Add items ---
@@ -117,6 +118,21 @@ function renderCustomList() {
             button('Remove', () => removeCustom(kind, item.id), { 'aria-label': `Remove ${item.id}` })
         ]))) : [h('li', { class: 'text-muted' }, 'None yet.')]));
     byId('backup-reminder').classList.toggle('hidden', !app.settings.unbackedCustom);
+}
+
+// --- Addresses of the other apps ---
+function renderAddresses() {
+    Object.entries(SIBLINGS).forEach(([id, { name, setting }]) => {
+        byId(`${id}-url`).value = app.settings[setting] || '';
+        byId(`${id}-note`).textContent = siblingUrl(name, app.settings[setting]) ? '' : 'This address cannot be opened from this page. A copy button is offered instead.';
+    });
+}
+function setAddress(id, value) {
+    const url = value.trim(), { setting } = SIBLINGS[id];
+    if(url.length > 500 || badChar(url)) { showToast('That address is not valid.', 'error'); return renderAddresses(); }
+    if(url) app.settings[setting] = url; else delete app.settings[setting];
+    save('settings');
+    renderAddresses();
 }
 
 // --- Reset ---

@@ -12,7 +12,8 @@ A manual walkthrough with no mouse. **(auto)** means the selftest covers it.
 - [ ] Changing an answer, tick, or option keeps the focus on it. (auto)
 - [ ] In the template editor, Move up, Move down, Remove, and Add keep the focus in the list. (auto)
 - [ ] On the record, a section switch keeps the focus, and Add a note moves it to the note. (auto)
-- [ ] Settings, guide, notes, and the confirm window keep Tab inside, close with Esc, and give focus back. (auto)
+- [ ] On the AI page, typing is not interrupted when the preview is redrawn, and the preview scrolls with the arrow keys.
+- [ ] Settings, guide, notes, values from another app, and the confirm window keep Tab inside, close with Esc, and give focus back. (auto)
 - [ ] Open lets you choose a file, and leaving with unsaved work asks.
 
 ## Screen reader

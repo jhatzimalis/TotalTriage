@@ -61,6 +61,14 @@ const ENTITY_TYPES = { user: 'User', host: 'Host', ip: 'IP address', domain: 'Do
 const VERDICTS = ['Untriaged', 'Malicious', 'Suspicious', 'Low-Suspicion', 'Clean', 'Unknown']; // as TotalOSINT spells them
 const ROLES = { actor: 'Actor', target: 'Target', related: 'Related' };
 
+// What the AI page holds, in memory only. A new case keeps the environment and the names to hide.
+const newAi = (old = {}) => ({
+    stage: 'analyze', environment: old.environment || '', names: old.names || '',
+    results: '', answer: '', statement: '', hide: true, redact: true, keepBad: false, fence: '',
+    keys: new Map(), labels: new Map(), // value key -> label, and label -> { value, kind, about }. Labels never change in a case
+    sent: ''                             // the text that was last copied, to look up what an answer quotes
+});
+
 // Case data. It is held in memory only, and leaves it through Save case or a copied record.
 const newCase = () => ({
     playbook: '', trail: [], step: '',
@@ -72,6 +80,7 @@ const newCase = () => ({
     ownActions: [],        // { text, status, at }
     signs: new Map(),      // SIGNS id -> true or false, when the user set it by hand
     outcome: '', confidence: '', tested: '', template: '', escalate: false,
+    aiStatements: [],      // { text, confirmed, evidence, at }: taken over from an AI answer
     sections: new Map(),   // record section -> { off, note }, for this case only (keys: sectionKey in js/templates.js)
     started: new Date().toISOString()
 });
@@ -84,7 +93,7 @@ const app = {
     favorites: [],
     settings: { teach: true, unbackedCustom: false },
     suite: { theme: 'dark', accent: 'blue', defang: true },
-    view: 'start',         // start, intake, step, checklist, conclude, record, template
+    view: 'start',         // start, intake, step, checklist, conclude, record, ai, template
     tab: 'main',           // the pane a narrow screen shows: path, main, case
     urgentOpen: false,
     case: newCase(),
@@ -93,5 +102,6 @@ const app = {
     // Choices for this export only.
     exports: { format: '', defang: null, redact: true },
     edited: null,          // the record text the user edited by hand: { text, base, out }. Never in a case file
+    ai: newAi(),
     draft: null            // the report template that is open in the editor
 };
