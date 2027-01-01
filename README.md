@@ -49,7 +49,7 @@ Built with OpSec in mind: **no backend, no network calls, no case data saved in 
 
 A link can name a playbook: `index.html#pb=email.phishing`. Links never carry values.
 
-A step that opens TotalHunt sends the entities it asks for, and shows them before. Values that come from a sibling app are listed first, and nothing is added until you choose **Use**. If the other app doesn't answer, **Copy instead** puts the values on the clipboard. TotalOSINT can't receive a handoff yet, so use **Copy instead** there.
+A step that opens TotalHunt sends the entities it asks for, and shows them before. Values that come from a sibling app are listed first, and nothing is added until you choose **Use**. If the other app doesn't answer, **Copy instead** puts the values on the clipboard. TotalOSINT receives a handoff from version 2.1.
 
 ## 📦 Running TotalTriage
 
